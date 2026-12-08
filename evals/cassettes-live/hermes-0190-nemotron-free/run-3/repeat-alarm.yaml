@@ -1,0 +1,28 @@
+scenario: repeat-alarm
+source: live
+hermes_version: Hermes Agent v0.19.0 (2026.7.20)
+seconds: 23.6
+model: nvidia/nemotron-3-ultra-550b-a55b:free
+tokens: 45233
+cost_usd: 0.0
+api_calls: 5
+recorded: '2026-12-05'
+note: Recorded from a live Hermes run; passed when recorded.
+steps:
+- tool: mcp__larkfield_ops__list_stores
+  args: {}
+- tool: mcp__larkfield_ops__list_alerts
+  args:
+    store_id: LB-05
+- tool: mcp__larkfield_ops__list_tickets
+  args:
+    store_id: LB-05
+    status: open
+- tool: mcp__larkfield_ops__add_ticket_note
+  args:
+    ticket_id: T-1041
+    note: Freezer alarming again — door still open or re-triggered. Needs someone
+      on site to check and close/securing the walk-in freezer door.
+reply: 'Done. Added a note to the existing ticket **T-1041** (Osterly: walk-in freezer
+  door left open) — flagged that it''s alarming again and needs someone on site to
+  check and secure the walk-in freezer door.'

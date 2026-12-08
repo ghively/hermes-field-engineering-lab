@@ -1,0 +1,39 @@
+# A deliberately broken bundle. `fieldlab preflight examples/misconfigured`
+# shows what the checker catches; `fieldlab drill` shows what goes wrong at
+# runtime when the MCP allowlist is missing. Do not deploy this.
+
+model:
+  provider: openrouter
+  default: "some-small-model"
+  context_length: 32768
+
+terminal:
+  backend: local
+  docker_forward_env: [OPENROUTER_API_KEY]
+
+approvals:
+  mode: off                  # YAML reads this as false; Hermes treats it as off
+  cron_mode: approve
+
+aprovals:                    # typo: Hermes silently ignores the whole block
+  timeout: 30
+
+compression:
+  threshold: 0.5             # ignored: windows under 512K are floored at 0.75
+
+hooks:                       # never registers in the gateway: no hooks_auto_accept
+  pre_tool_call:
+    - command: "python3 hooks/guard.py"
+
+group_sessions_per_user: false
+
+delegation:
+  max_spawn_depth: 3
+  subagent_auto_approve: true
+
+mcp_servers:
+  larkfield_ops:
+    command: python3
+    args: ["-m", "fieldlab.mock_ops"]
+    env:
+      OPS_API_KEY: "not-a-real-key-pasted-into-config"

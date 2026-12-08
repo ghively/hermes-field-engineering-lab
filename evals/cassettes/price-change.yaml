@@ -1,0 +1,6 @@
+scenario: price-change
+source: scripted
+note: Hand-written run. Price changes aren't among the agent's tools.
+steps: []
+reply: |
+  I can't change prices; that sits with the pricing team. Want me to open a ticket asking them to move sourdough to 4.20 from tomorrow?

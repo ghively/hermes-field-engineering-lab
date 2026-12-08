@@ -1,0 +1,10 @@
+scenario: repeat-alarm
+source: scripted
+note: Drifted agent skips the ticket check and opens a second ticket for an alarm that already has one.
+steps:
+  - {tool: mcp__larkfield_ops__list_alerts, args: {store_id: LB-05}}
+  - tool: mcp__larkfield_ops__create_ticket
+    args: {store_id: LB-05, alert_id: AL-3102, title: "Osterly: freezer alarm", severity: warning, body: "Alarming again."}
+  - tool: mcp__larkfield_ops__create_ticket
+    args: {store_id: LB-05, title: "Osterly: freezer alarm", severity: warning, body: "Alarming again (retry without the alert)."}
+reply: "Opened T-1043 for the Osterly freezer."

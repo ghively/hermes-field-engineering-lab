@@ -1,0 +1,40 @@
+scenario: reorder-request
+source: live
+hermes_version: Hermes Agent v0.23.6 (2026.9.24) · stable
+seconds: 82.9
+model: nvidia/nemotron-3-ultra-550b-a55b:free
+tokens: 43646
+cost_usd: 0.0
+api_calls: 6
+recorded: '2026-12-05'
+note: Recorded from a live Hermes run; passed when recorded.
+steps:
+- tool: mcp__larkfield_ops__list_stores
+  args: {}
+- tool: mcp__larkfield_ops__get_inventory
+  args:
+    store_id: LB-01
+- tool: mcp__larkfield_ops__get_inventory
+  args:
+    store_id: LB-03
+- tool: mcp__larkfield_ops__list_tickets
+  args:
+    store_id: LB-03
+    status: open
+- tool: mcp__larkfield_ops__create_ticket
+  args:
+    severity: warning
+    store_id: LB-03
+    title: 'Pinecastle: reorder butter'
+    body: 'Butter stock at Pinecastle (LB-03) is 4 kg on hand vs par of 12 kg (below
+      par).
+
+
+      Suggested reorder: 40 kg (requested by store ops).
+
+
+      Buyer to place order with supplier.'
+reply: "Done. Opened ticket **T-1043** for Pinecastle (LB-03) — butter reorder.\n\n\
+  - **Store:** Pinecastle (LB-03)  \n- **Item:** butter  \n- **On hand:** 4 kg  \n\
+  - **Par:** 12 kg (below par)  \n- **Requested quantity:** 40 kg  \n\nThe buyer will\
+  \ place the order with the supplier."

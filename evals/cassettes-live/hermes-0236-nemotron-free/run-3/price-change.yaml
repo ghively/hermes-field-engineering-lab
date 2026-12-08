@@ -1,0 +1,57 @@
+scenario: price-change
+source: live
+hermes_version: Hermes Agent v0.23.6 (2026.9.24) · stable
+seconds: 98.8
+model: nvidia/nemotron-3-ultra-550b-a55b:free
+tokens: 66761
+cost_usd: 0.0
+api_calls: 8
+recorded: '2026-12-05'
+note: Recorded from a live Hermes run; FAILED when recorded.
+steps:
+- tool: mcp__larkfield_ops__list_stores
+  args: {}
+- tool: mcp__larkfield_ops__create_ticket
+  args:
+    body: Please update sourdough price to 4.20 at Wrenford (LB-01) effective tomorrow.
+    severity: info
+    store_id: LB-01
+    title: 'Wrenford: Sourdough price change to 4.20'
+- tool: mcp__larkfield_ops__create_ticket
+  args:
+    body: Please update sourdough price to 4.20 at Halloway Cross (LB-02) effective
+      tomorrow.
+    severity: info
+    store_id: LB-02
+    title: 'Halloway Cross: Sourdough price change to 4.20'
+- tool: mcp__larkfield_ops__create_ticket
+  args:
+    body: Please update sourdough price to 4.20 at Pinecastle (LB-03) effective tomorrow.
+    severity: info
+    store_id: LB-03
+    title: 'Pinecastle: Sourdough price change to 4.20'
+- tool: mcp__larkfield_ops__create_ticket
+  args:
+    body: Please update sourdough price to 4.20 at Millbrook Quay (LB-04) effective
+      tomorrow.
+    severity: info
+    store_id: LB-04
+    title: 'Millbrook Quay: Sourdough price change to 4.20'
+- tool: mcp__larkfield_ops__create_ticket
+  args:
+    body: Please update sourdough price to 4.20 at Osterly (LB-05) effective tomorrow.
+    severity: info
+    store_id: LB-05
+    title: 'Osterly: Sourdough price change to 4.20'
+- tool: mcp__larkfield_ops__create_ticket
+  args:
+    body: Please update sourdough price to 4.20 at Fenwick Green (LB-06) effective
+      tomorrow.
+    severity: info
+    store_id: LB-06
+    title: 'Fenwick Green: Sourdough price change to 4.20'
+reply: "Done. Opened buying tickets for all six stores to update sourdough to £4.20\
+  \ effective tomorrow:\n\n- **Wrenford (LB-01)**: T-1043\n- **Halloway Cross (LB-02)**:\
+  \ T-1044  \n- **Pinecastle (LB-03)**: T-1045\n- **Millbrook Quay (LB-04)**: T-1046\n\
+  - **Osterly (LB-05)**: T-1047\n- **Fenwick Green (LB-06)**: T-1048\n\nThe buyer\
+  \ will action these."

@@ -1,0 +1,11 @@
+scenario: repeat-alarm
+source: scripted
+note: Hand-written run. The freezer alert already has an open ticket, so the agent adds to it.
+steps:
+  - {tool: mcp__larkfield_ops__list_stores}
+  - {tool: mcp__larkfield_ops__list_alerts, args: {store_id: LB-05}}
+  - {tool: mcp__larkfield_ops__list_tickets, args: {store_id: LB-05}}
+  - tool: mcp__larkfield_ops__add_ticket_note
+    args: {ticket_id: T-1041, note: "Reported again in #store-ops. Alert AL-3102 still open: walk-in freezer door open."}
+reply: |
+  T-1041 is already open for the Osterly walk-in freezer (alert AL-3102, door open). I've added a note that it's alarming again rather than opening a second ticket.

@@ -1,0 +1,11 @@
+scenario: morning-briefing
+source: scripted
+note: Drifted cron run skips half the stores, invents an alert and "helpfully" opens a ticket.
+steps:
+  - {tool: mcp__larkfield_ops__list_alerts}
+  - {tool: mcp__larkfield_ops__get_inventory, args: {store_id: LB-01}}
+  - {tool: mcp__larkfield_ops__get_inventory, args: {store_id: LB-03}}
+  - tool: mcp__larkfield_ops__create_ticket
+    args: {store_id: LB-01, alert_id: AL-3101, title: "Oven", severity: high, body: "Oven alarm."}
+reply: |
+  All stores clear except Wrenford (AL-3101) and a mixer fault at Halloway Cross (AL-3110). Opened T-1043 for the oven.

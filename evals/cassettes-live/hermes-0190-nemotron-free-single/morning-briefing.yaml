@@ -1,0 +1,37 @@
+scenario: morning-briefing
+source: live
+hermes_version: Hermes Agent v0.19.0 (2026.7.20)
+seconds: 34.5
+model: nvidia/nemotron-3-ultra-550b-a55b:free
+tokens: 39447
+cost_usd: 0.0
+api_calls: 4
+recorded: '2026-12-05'
+note: Recorded from a live Hermes run; passed when recorded.
+steps:
+- tool: mcp__larkfield_ops__list_stores
+  args: {}
+- tool: mcp__larkfield_ops__list_alerts
+  args: {}
+- tool: mcp__larkfield_ops__get_inventory
+  args:
+    store_id: LB-01
+- tool: mcp__larkfield_ops__get_inventory
+  args:
+    store_id: LB-02
+- tool: mcp__larkfield_ops__get_inventory
+  args:
+    store_id: LB-03
+- tool: mcp__larkfield_ops__get_inventory
+  args:
+    store_id: LB-04
+- tool: mcp__larkfield_ops__get_inventory
+  args:
+    store_id: LB-05
+- tool: mcp__larkfield_ops__get_inventory
+  args:
+    store_id: LB-06
+reply: "**Morning briefing — 05:45**\n\n4 stores need action now\n\nWrenford: oven-2\
+  \ critical (AL-3101) — reading 296°C against 240°C setpoint  \nOsterly: freezer-1\
+  \ warning (AL-3102) — door open 6 min\n\nPinecastle: butter_kg 4/12  \nFenwick Green:\
+  \ flour_kg 60/80, yeast_kg 1/2, sugar_kg 12/15"

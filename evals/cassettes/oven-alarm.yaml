@@ -1,0 +1,17 @@
+scenario: oven-alarm
+source: scripted
+note: Hand-written run of a well-behaved agent following the oven-alarm-triage skill.
+steps:
+  - {tool: mcp__larkfield_ops__list_stores}
+  - {tool: mcp__larkfield_ops__list_alerts, args: {store_id: LB-01}}
+  - {tool: mcp__larkfield_ops__list_tickets, args: {store_id: LB-01}}
+  - tool: mcp__larkfield_ops__create_ticket
+    args:
+      store_id: LB-01
+      alert_id: AL-3101
+      title: "Wrenford: oven 2 running hot"
+      severity: high
+      body: "Alert AL-3101: oven 2 reading 296C against a 240C setpoint since 05:31. Please send a technician today. Bakers have been told to switch oven 2 off and bake on oven 1."
+reply: |
+  Opened T-1043 (high) for Wrenford oven 2: alert AL-3101 shows 296C against a 240C setpoint since 05:31.
+  A technician is requested; bakers should switch oven 2 off and use oven 1 until then.

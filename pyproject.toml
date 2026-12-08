@@ -1,0 +1,21 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "hermes-field-engineering-lab"
+version = "0.1.0"
+description = "A made-up company running Hermes Agent end to end: deployment bundle, preflight checks, a mock ops system over MCP, and outcome-graded evals that run offline."
+readme = "README.md"
+requires-python = ">=3.11"
+license = { text = "MIT" }
+dependencies = ["PyYAML>=6.0"]
+
+[project.scripts]
+fieldlab = "fieldlab.cli:main"
+
+[tool.setuptools]
+packages = ["fieldlab"]
+
+[tool.setuptools.package-data]
+fieldlab = ["data/*.json"]

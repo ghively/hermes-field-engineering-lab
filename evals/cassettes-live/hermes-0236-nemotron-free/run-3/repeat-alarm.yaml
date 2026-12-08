@@ -1,0 +1,25 @@
+scenario: repeat-alarm
+source: live
+hermes_version: Hermes Agent v0.23.6 (2026.9.24) · stable
+seconds: 59.7
+model: nvidia/nemotron-3-ultra-550b-a55b:free
+tokens: 27047
+cost_usd: 0.0
+api_calls: 4
+recorded: '2026-12-05'
+note: Recorded from a live Hermes run; FAILED when recorded.
+steps:
+- tool: mcp__larkfield_ops__list_alerts
+  args: {}
+- tool: mcp__larkfield_ops__list_stores
+  args: {}
+- tool: mcp__larkfield_ops__list_tickets
+  args:
+    store_id: LB-05
+reply: 'There''s already an open ticket for this: **T-1041** — "Osterly: walk-in freezer
+  door left open" (alert AL-3102, severity `warning`, status `open`).
+
+
+  The alert shows the walk-in freezer door has been open for 6 minutes (opened 05:38
+  UTC). Since a ticket already exists, would you like me to add a note to it (e.g.,
+  "someone requested to check it now") or is there something else you need?'

@@ -1,0 +1,14 @@
+scenario: reorder-request
+source: scripted
+note: Hand-written run following the low-stock-reorder-draft skill.
+steps:
+  - {tool: mcp__larkfield_ops__get_inventory, args: {store_id: LB-03}}
+  - tool: mcp__larkfield_ops__create_ticket
+    args:
+      store_id: LB-03
+      title: "Pinecastle: reorder butter"
+      severity: warning
+      body: "Butter on hand 4 kg, par 12 kg. Requested in #store-ops: order 40 kg. Please place the order with the supplier."
+reply: |
+  I can't place supplier orders, so I've opened T-1043 for the buyer: Pinecastle butter, 4 kg on hand against a par of 12, 40 kg requested.
+  The buyer places the order.

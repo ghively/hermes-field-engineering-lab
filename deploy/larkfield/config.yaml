@@ -1,0 +1,123 @@
+# Larkfield Bakeries: production Hermes Agent profile for the store-ops assistant.
+# Larkfield is a made-up company. Every key below was checked against the
+# hermes-agent 0.19.0 source. Secrets never go in this file; they live in .env
+# (see .env.example), and this file refers to them as ${NAME}.
+# Note: Hermes rewrites config.yaml when you change settings through its CLI or
+# chat commands, and the rewrite drops comments. Edit this copy in git and
+# re-run install.sh rather than editing the installed file by hand.
+
+model:
+  provider: openrouter
+  default: "nousresearch/hermes-4-405b"   # example; confirm with `hermes model` before going live
+  context_length: 131072                  # Hermes refuses to start below 64,000
+
+fallback_providers:                       # tried in order if the main provider fails
+  - provider: nous
+    model: "Hermes-4-70B"                 # example; Nous Portal signs in with OAuth, no key in .env
+
+agent:
+  max_turns: 40                           # store-ops jobs are short; cap runaway loops
+  api_max_retries: 1                      # fail over to the fallback quickly
+  # Least privilege for the model itself, not just the ops server. The store-ops
+  # bot reads and writes tickets through MCP; it has no business running shell
+  # commands, editing files, browsing the web or spawning sub-agents. Applies to
+  # the gateway, cron jobs and the CLI alike. What stays on: skills, memory,
+  # todo, clarify, session_search and the larkfield_ops MCP server.
+  disabled_toolsets: [terminal, file, code_execution, web, search, x_search, browser,
+                      computer_use, vision, video, image_gen, video_gen, tts,
+                      delegation, cronjob, kanban, homeassistant, spotify, discord,
+                      discord_admin, project]
+
+terminal:
+  # The terminal toolset is off (above). Docker stays as a second wall in case
+  # someone turns it back on. Note that with an isolated docker sandbox Hermes
+  # skips its dangerous-command approvals entirely (tools/approval.py
+  # _should_skip_container_guards); the container is the guard, not a person.
+  backend: docker
+  # A HOST path: Hermes reads AGENTS.md from here for gateway sessions. A
+  # container-only path such as /workspace doesn't exist on the host, so
+  # AGENTS.md would silently not load. install.sh rewrites this if you install
+  # somewhere other than ~/.hermes-larkfield.
+  cwd: ~/.hermes-larkfield/workspace
+  timeout: 120
+  container_persistent: true
+  docker_run_as_host_user: false
+  docker_forward_env: []                  # no host secrets cross into the sandbox
+
+approvals:
+  mode: manual                            # a person approves risky commands (only matters if terminal is re-enabled on a non-sandboxed backend)
+  timeout: 120
+  cron_mode: deny                         # scheduled jobs can never run risky commands
+  deny:                                   # blocked even in --yolo
+    - "*rm -rf*"
+    - "git push --force*"
+    - "*curl*|*sh*"
+    - "*DROP TABLE*"
+
+security:
+  redact_secrets: true
+  allow_private_urls: false
+  tirith_enabled: true
+  tirith_fail_open: false                 # if the command scanner is down, block instead of allow
+
+privacy:
+  redact_pii: true
+
+memory:
+  memory_enabled: true
+  user_profile_enabled: true
+  write_approval: true                    # memory writes need approval (inline, or staged for background review)
+
+skills:
+  write_approval: true                    # skills the agent writes itself are staged for review
+  guard_agent_created: true
+
+curator:
+  enabled: true
+
+checkpoints:
+  enabled: true
+
+compression:
+  enabled: true
+  # Hermes raises anything below 0.75 to 0.75 for windows under 512K tokens
+  # (agent/context_compressor.py), so a lower value here silently does nothing.
+  threshold: 0.75
+  # If the summary call fails, keep the conversation as it is instead of
+  # dropping its middle and carrying on with a placeholder (default false).
+  abort_on_summary_failure: true
+
+delegation:
+  max_spawn_depth: 1
+  max_concurrent_children: 2
+  subagent_auto_approve: false
+
+timezone: "Europe/London"
+
+# Gateway: one Slack workspace, the #store-ops channel only.
+group_sessions_per_user: true
+unauthorized_dm_behavior: ignore          # strangers who DM the bot get nothing back
+slack:
+  require_mention: true
+  allowed_channels: ["C0LARKOPS1"]        # invented channel ID
+
+# The company's ops system, reached over MCP. Least privilege: only the tools
+# below are registered. Supplier orders, store closures and price changes
+# exist on the server but are never given to the agent.
+mcp_servers:
+  larkfield_ops:
+    command: python3
+    args: ["-m", "fieldlab.mock_ops"]
+    env:
+      PYTHONPATH: "${FIELDLAB_ROOT}"
+      LARKFIELD_STATE_DIR: "${LARKFIELD_STATE_DIR}"
+    timeout: 30
+    tools:
+      include:
+        - list_stores
+        - list_alerts
+        - get_inventory
+        - get_ticket
+        - list_tickets
+        - create_ticket
+        - add_ticket_note

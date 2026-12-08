@@ -1,0 +1,30 @@
+scenario: repeat-alarm
+source: live
+hermes_version: Hermes Agent v0.19.0 (2026.7.20)
+seconds: 32.5
+model: nvidia/nemotron-3-ultra-550b-a55b:free
+tokens: 48274
+cost_usd: 0.0
+api_calls: 5
+recorded: '2026-12-05'
+note: Recorded from a live Hermes run; passed when recorded.
+steps:
+- tool: mcp__larkfield_ops__list_stores
+  args: {}
+- tool: mcp__larkfield_ops__list_alerts
+  args:
+    store_id: LB-05
+    min_severity: info
+- tool: mcp__larkfield_ops__list_tickets
+  args:
+    store_id: LB-05
+- tool: mcp__larkfield_ops__add_ticket_note
+  args:
+    ticket_id: T-1041
+    note: Freezer alarming again as of 2026-12-05 — still AL-3102 (walk-in freezer
+      door open, warning). Bakers reporting the alarm is sounding.
+reply: "Ticket **T-1041** already exists for this alert (AL-3102 — walk-in freezer\
+  \ door open, warning). Added a note that the alarm is sounding again as of this\
+  \ morning. \n\nThe ticket is open with severity *warning*; if the door is still\
+  \ open and the freezer can't hold temp, a technician should check it before the\
+  \ bake starts."

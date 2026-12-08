@@ -1,0 +1,39 @@
+name: ci
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        python-version: ["3.11", "3.12", "3.13"]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+      - name: Install
+        run: python -m pip install -e .
+      - name: Unit and scenario tests
+        run: python -m unittest discover -s tests -v
+      - name: Production bundle passes preflight
+        run: python -m fieldlab preflight deploy/larkfield
+      - name: Misconfigured bundle is rejected
+        run: |
+          if python -m fieldlab preflight examples/misconfigured; then
+            echo "the misconfigured bundle should have failed preflight"; exit 1
+          fi
+      - name: Full offline demo
+        run: python -m fieldlab demo
+      - name: Keep the report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: fieldlab-report-${{ matrix.python-version }}
+          path: out/report.md

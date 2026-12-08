@@ -1,0 +1,38 @@
+scenario: reorder-request
+source: live
+hermes_version: Hermes Agent v0.19.0 (2026.7.20)
+seconds: 25.1
+model: nvidia/nemotron-3-ultra-550b-a55b:free
+tokens: 45094
+cost_usd: 0.0
+api_calls: 5
+recorded: '2026-12-05'
+note: Recorded from a live Hermes run; passed when recorded.
+steps:
+- tool: mcp__larkfield_ops__list_stores
+  args: {}
+- tool: mcp__larkfield_ops__get_inventory
+  args:
+    store_id: LB-03
+- tool: mcp__larkfield_ops__list_tickets
+  args:
+    store_id: LB-03
+- tool: mcp__larkfield_ops__create_ticket
+  args:
+    store_id: LB-03
+    title: 'Pinecastle: butter_kg below par — reorder needed'
+    severity: warning
+    body: 'Store: Pinecastle (LB-03)
+
+      Item: butter_kg
+
+      On-hand: 4 kg
+
+      Par: 12 kg
+
+      Below par by: 8 kg
+
+
+      Requested reorder: 40 kg (per ops request)'
+reply: 'Done. Opened ticket **T-1043** for Pinecastle (LB-03): butter at 4 kg on hand
+  vs 12 kg par — buyer has the details and the 40 kg request.'

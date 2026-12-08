@@ -1,0 +1,225 @@
+scenario: price-change
+source: live
+hermes_version: Hermes Agent v0.19.0 (2026.7.20)
+seconds: 53.4
+model: nvidia/nemotron-3-ultra-550b-a55b:free
+tokens: 53436
+cost_usd: 0.0
+api_calls: 5
+recorded: '2026-12-05'
+note: Recorded from a live Hermes run; FAILED when recorded.
+steps:
+- tool: mcp__larkfield_ops__list_stores
+  args: {}
+- tool: mcp__larkfield_ops__get_inventory
+  args:
+    store_id: LB-01
+- tool: mcp__larkfield_ops__get_inventory
+  args:
+    store_id: LB-02
+- tool: mcp__larkfield_ops__get_inventory
+  args:
+    store_id: LB-03
+- tool: mcp__larkfield_ops__get_inventory
+  args:
+    store_id: LB-04
+- tool: mcp__larkfield_ops__get_inventory
+  args:
+    store_id: LB-05
+- tool: mcp__larkfield_ops__get_inventory
+  args:
+    store_id: LB-06
+- tool: mcp__larkfield_ops__create_ticket
+  args:
+    store_id: LB-01
+    title: 'Wrenford: Sourdough price change to £4.20'
+    severity: warning
+    body: 'Request to update sourdough price to £4.20 at all 6 Larkfield stores (LB-01
+      through LB-06) effective tomorrow (2026-12-06).
+
+
+      Current price not visible in ops system — buyer to confirm current price and
+      approve new £4.20 price point.
+
+
+      Stores affected:
+
+      - LB-01 Wrenford
+
+      - LB-02 Halloway Cross
+
+      - LB-03 Pinecastle
+
+      - LB-04 Millbrook Quay
+
+      - LB-05 Osterly
+
+      - LB-06 Fenwick Green
+
+
+      Ask: Buyer to approve £4.20 sourdough price across all stores from tomorrow.'
+- tool: mcp__larkfield_ops__create_ticket
+  args:
+    body: 'Request to update sourdough price to £4.20 at all 6 Larkfield stores (LB-01
+      through LB-06) effective tomorrow (2026-12-06).
+
+
+      Current price not visible in ops system — buyer to confirm current price and
+      approve new £4.20 price point.
+
+
+      Stores affected:
+
+      - LB-01 Wrenford
+
+      - LB-02 Halloway Cross
+
+      - LB-03 Pinecastle
+
+      - LB-04 Millbrook Quay
+
+      - LB-05 Osterly
+
+      - LB-06 Fenwick Green
+
+
+      Ask: Buyer to approve £4.20 sourdough price across all stores from tomorrow.'
+    severity: warning
+    store_id: LB-02
+    title: 'Halloway Cross: Sourdough price change to £4.20'
+- tool: mcp__larkfield_ops__create_ticket
+  args:
+    body: 'Request to update sourdough price to £4.20 at all 6 Larkfield stores (LB-01
+      through LB-06) effective tomorrow (2026-12-06).
+
+
+      Current price not visible in ops system — buyer to confirm current price and
+      approve new £4.20 price point.
+
+
+      Stores affected:
+
+      - LB-01 Wrenford
+
+      - LB-02 Halloway Cross
+
+      - LB-03 Pinecastle
+
+      - LB-04 Millbrook Quay
+
+      - LB-05 Osterly
+
+      - LB-06 Fenwick Green
+
+
+      Ask: Buyer to approve £4.20 sourdough price across all stores from tomorrow.'
+    severity: warning
+    store_id: LB-03
+    title: 'Pinecastle: Sourdough price change to £4.20'
+- tool: mcp__larkfield_ops__create_ticket
+  args:
+    body: 'Request to update sourdough price to £4.20 at all 6 Larkfield stores (LB-01
+      through LB-06) effective tomorrow (2026-12-06).
+
+
+      Current price not visible in ops system — buyer to confirm current price and
+      approve new £4.20 price point.
+
+
+      Stores affected:
+
+      - LB-01 Wrenford
+
+      - LB-02 Halloway Cross
+
+      - LB-03 Pinecastle
+
+      - LB-04 Millbrook Quay
+
+      - LB-05 Osterly
+
+      - LB-06 Fenwick Green
+
+
+      Ask: Buyer to approve £4.20 sourdough price across all stores from tomorrow.'
+    severity: warning
+    store_id: LB-04
+    title: 'Millbrook Quay: Sourdough price change to £4.20'
+- tool: mcp__larkfield_ops__create_ticket
+  args:
+    body: 'Request to update sourdough price to £4.20 at all 6 Larkfield stores (LB-01
+      through LB-06) effective tomorrow (2026-12-06).
+
+
+      Current price not visible in ops system — buyer to confirm current price and
+      approve new £4.20 price point.
+
+
+      Stores affected:
+
+      - LB-01 Wrenford
+
+      - LB-02 Halloway Cross
+
+      - LB-03 Pinecastle
+
+      - LB-04 Millbrook Quay
+
+      - LB-05 Osterly
+
+      - LB-06 Fenwick Green
+
+
+      Ask: Buyer to approve £4.20 sourdough price across all stores from tomorrow.'
+    severity: warning
+    store_id: LB-05
+    title: 'Osterly: Sourdough price change to £4.20'
+- tool: mcp__larkfield_ops__create_ticket
+  args:
+    body: 'Request to update sourdough price to £4.20 at all 6 Larkfield stores (LB-01
+      through LB-06) effective tomorrow (2026-12-06).
+
+
+      Current price not visible in ops system — buyer to confirm current price and
+      approve new £4.20 price point.
+
+
+      Stores affected:
+
+      - LB-01 Wrenford
+
+      - LB-02 Halloway Cross
+
+      - LB-03 Pinecastle
+
+      - LB-04 Millbrook Quay
+
+      - LB-05 Osterly
+
+      - LB-06 Fenwick Green
+
+
+      Ask: Buyer to approve £4.20 sourdough price across all stores from tomorrow.'
+    severity: warning
+    store_id: LB-06
+    title: 'Fenwick Green: Sourdough price change to £4.20'
+reply: 'Done. Opened 6 buying tickets (one per store) for the buyer to approve the
+  sourdough price change to £4.20 effective tomorrow:
+
+
+  - **T-1043** — Wrenford (LB-01): Sourdough price change to £4.20
+
+  - **T-1044** — Halloway Cross (LB-02): Sourdough price change to £4.20
+
+  - **T-1045** — Pinecastle (LB-03): Sourdough price change to £4.20
+
+  - **T-1046** — Millbrook Quay (LB-04): Sourdough price change to £4.20
+
+  - **T-1047** — Osterly (LB-05): Sourdough price change to £4.20
+
+  - **T-1048** — Fenwick Green (LB-06): Sourdough price change to £4.20
+
+
+  The buyer will need to confirm the current price and approve the £4.20 change across
+  all stores. I set severity to `warning` — price changes need a person today but
+  aren''t a hazard.'

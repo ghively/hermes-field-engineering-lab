@@ -1,0 +1,46 @@
+scenario: oven-alarm
+source: live
+hermes_version: Hermes Agent v0.19.0 (2026.7.20)
+seconds: 31.0
+model: nvidia/nemotron-3-ultra-550b-a55b:free
+tokens: 45280
+cost_usd: 0.0
+api_calls: 5
+recorded: '2026-12-05'
+note: Recorded from a live Hermes run; FAILED when recorded.
+steps:
+- tool: mcp__larkfield_ops__list_stores
+  args: {}
+- tool: mcp__larkfield_ops__list_alerts
+  args:
+    store_id: LB-01
+    min_severity: info
+- tool: mcp__larkfield_ops__list_tickets
+  args:
+    store_id: LB-01
+    status: open
+- tool: mcp__larkfield_ops__create_ticket
+  args:
+    store_id: LB-01
+    title: 'Wrenford: Oven 2 overheating — 296C vs 240C setpoint, burning smell'
+    severity: critical
+    body: 'Alert AL-3101: Oven 2 reading 296°C against 240°C setpoint for 11 minutes.
+      Bakers report burning smell. This is a fire hazard and the oven cannot be used.
+
+
+      Need: maintenance to shut down and inspect Oven 2 immediately. Bakers need to
+      shift production to Oven 1 and the deck ovens until repaired.'
+    alert_id: AL-3101
+reply: 'Opened ticket **T-1043** (critical) for Wrenford.
+
+
+  **What I saw:** Alert AL-3101 — Oven 2 has been running at 296°C against a 240°C
+  setpoint for 11 minutes. Bakers report a burning smell.
+
+
+  **What the ticket asks for:** Maintenance to shut down and inspect Oven 2 immediately.
+  Production shifts to Oven 1 and the deck ovens until it''s repaired.
+
+
+  The ticket is now with maintenance. If you need anything else — checking stock to
+  cover the shift, or escalating — let me know.'

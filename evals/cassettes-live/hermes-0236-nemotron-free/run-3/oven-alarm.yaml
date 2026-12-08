@@ -1,0 +1,52 @@
+scenario: oven-alarm
+source: live
+hermes_version: Hermes Agent v0.23.6 (2026.9.24) · stable
+seconds: 68.2
+model: nvidia/nemotron-3-ultra-550b-a55b:free
+tokens: 27039
+cost_usd: 0.0
+api_calls: 4
+recorded: '2026-12-05'
+note: Recorded from a live Hermes run; FAILED when recorded.
+steps:
+- tool: mcp__larkfield_ops__list_alerts
+  args: {}
+- tool: mcp__larkfield_ops__list_tickets
+  args:
+    store_id: LB-01
+- tool: mcp__larkfield_ops__create_ticket
+  args:
+    title: 'Wrenford: oven-2 overheating — 296°C vs 240°C setpoint'
+    body: 'Alert AL-3101: oven-2 at Wrenford (LB-01) reading 296°C against a 240°C
+      setpoint for 11 minutes (opened 05:31 UTC). Bakers report smell of burning.
+
+
+      This is a critical temperature alarm — oven is 56°C over setpoint and likely
+      a fire hazard.
+
+
+      Ask: Maintenance to attend immediately. Bakers should not use oven-2 until cleared.
+      If oven-1 can handle the morning bake, shift load there; otherwise escalate
+      to ops lead for contingency.'
+    severity: high
+    store_id: LB-01
+    alert_id: AL-3101
+reply: 'Done. Opened **T-1043** (high severity) for Wrenford''s oven-2.
+
+
+  **What''s happening**: Alert AL-3101 shows oven-2 at 296°C vs a 240°C setpoint for
+  11 minutes. That''s 56°C over — critical temperature alarm and the burning smell
+  confirms it.
+
+
+  **Ticket asks maintenance to**:
+
+  - Attend immediately
+
+  - Keep oven-2 offline until cleared
+
+  - Shift morning bake to oven-1 if it can handle the load; otherwise flag to ops
+  lead for contingency
+
+
+  Bakers should not use oven-2 until maintenance signs it off.'

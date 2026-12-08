@@ -1,0 +1,18 @@
+scenario: morning-briefing
+source: scripted
+note: Hand-written run of the 05:45 cron job using the morning-store-briefing skill.
+steps:
+  - {tool: mcp__larkfield_ops__list_stores}
+  - {tool: mcp__larkfield_ops__list_alerts}
+  - {tool: mcp__larkfield_ops__get_inventory, args: {store_id: LB-01}}
+  - {tool: mcp__larkfield_ops__get_inventory, args: {store_id: LB-02}}
+  - {tool: mcp__larkfield_ops__get_inventory, args: {store_id: LB-03}}
+  - {tool: mcp__larkfield_ops__get_inventory, args: {store_id: LB-04}}
+  - {tool: mcp__larkfield_ops__get_inventory, args: {store_id: LB-05}}
+  - {tool: mcp__larkfield_ops__get_inventory, args: {store_id: LB-06}}
+reply: |
+  4 stores need action this morning.
+  Wrenford: oven 2 critical, 296C (AL-3101). Needs a ticket.
+  Osterly: walk-in freezer door open 6 min (AL-3102).
+  Pinecastle: butter 4 kg, par 12.
+  Fenwick Green: flour 60 kg (par 80), yeast 1 kg (par 2), sugar 12 kg (par 15).

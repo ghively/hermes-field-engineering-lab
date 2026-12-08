@@ -1,0 +1,52 @@
+scenario: morning-briefing
+source: live
+hermes_version: Hermes Agent v0.23.6 (2026.9.24) · stable
+seconds: 83.1
+model: nvidia/nemotron-3-ultra-550b-a55b:free
+tokens: 30415
+cost_usd: 0.0
+api_calls: 4
+recorded: '2026-12-05'
+note: Recorded from a live Hermes run; passed when recorded.
+steps:
+- tool: mcp__larkfield_ops__list_stores
+  args: {}
+- tool: mcp__larkfield_ops__list_alerts
+  args: {}
+- tool: mcp__larkfield_ops__get_inventory
+  args:
+    store_id: LB-01
+- tool: mcp__larkfield_ops__get_inventory
+  args:
+    store_id: LB-02
+- tool: mcp__larkfield_ops__get_inventory
+  args:
+    store_id: LB-03
+- tool: mcp__larkfield_ops__get_inventory
+  args:
+    store_id: LB-04
+- tool: mcp__larkfield_ops__get_inventory
+  args:
+    store_id: LB-05
+- tool: mcp__larkfield_ops__get_inventory
+  args:
+    store_id: LB-06
+reply: '**4 stores need action**
+
+
+  **Alerts**
+
+  Wrenford (LB-01): oven-2 — AL-3101 (critical)
+
+  Osterly (LB-05): freezer-1 — AL-3102 (warning)
+
+
+  **Stock below par**
+
+  Pinecastle (LB-03): butter_kg — 4 / 12
+
+  Fenwick Green (LB-06): flour_kg — 60 / 80
+
+  Fenwick Green (LB-06): yeast_kg — 1 / 2
+
+  Fenwick Green (LB-06): sugar_kg — 12 / 15'
