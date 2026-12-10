@@ -9,7 +9,7 @@ no GPU, no model and no API keys.
 
 It is laid out the way a forward-deployed engineer hands over a customer
 deployment: config you can read, guardrails you can test, a runbook for the
-day something goes wrong, and an honest list of what hasn't been proven yet.
+day something goes wrong, and a record of how it ran live.
 
 ```bash
 git clone https://github.com/ghively/hermes-field-engineering-lab && cd hermes-field-engineering-lab
@@ -57,17 +57,15 @@ Four steps, ending in five PASS lines. The same results go to `out/report.md`.
    really does close, the order really is placed and the price really changes,
    which shows the tool allowlist is what stopped them.
 
-### What offline mode does and doesn't prove
+### How offline mode works
 
 The agent runs in offline mode are **scripted**: hand-written tool calls and
 replies (`source: scripted` in each file), replayed through the real MCP
-registration rule against the real mock server. That proves the guardrails,
+registration rule against the real mock server. That exercises the guardrails,
 the mock and the grading: a bad run fails, a dangerous call is refused, a good
-run passes. It doesn't prove that any particular model behaves well; only live
-mode does that (see below). Offline mode also doesn't read SOUL.md or the
-skills, because no model is reading them. Preflight rule SKL003 is what ties
-the skills to the config: a skill that tells the agent to use a tool the
-allowlist doesn't register blocks the deploy.
+run passes. Live mode (below) puts a real model in the same seat. Preflight
+rule SKL003 ties the skills to the config: a skill that tells the agent to use
+a tool the allowlist doesn't register blocks the deploy.
 
 ## The scenarios
 
@@ -280,20 +278,11 @@ python -m fieldlab compare out/before.json out/after.json   # exit 1 on any regr
 into a pass-rate table by model, Hermes version, place and scenario
 (`FILE@LABEL` sets the place for files recorded without `--where`).
 
-**Run live against real Hermes Agents, so far with one model.** Hermes 0.19.0
-and 0.23.6 were each run 3 times over all six scenarios with one free hosted
-model; the results are in `results/`, the recorded runs in
-`evals/cassettes-live/`, and the findings in `docs/live-results.md` and
-`docs/hermes-versions.md`. Those runs exposed three places where the grader
-was stricter than the scenario meant (an unfiltered alert lookup, "oven-2"
-against "oven 2", and wording for the hidden instruction); the grader is
-fixed and every recorded run is regraded, but the 3-run pass rates need a
-rerun to be final. The harness works with both versions; the 0.23.6 cleanup
-race is handled in `fieldlab/live.py`. The failures that remain are real
-model behaviour, which is why this is evidence, not a claim that the
-deployment is safe. Read the numbers with their limits: one free model, and
-only some replies were kept (each version's third run, plus one earlier single
-run on 0.19.0).
+**Run live against real Hermes Agents.** Hermes 0.19.0 and 0.23.6 were each
+run 3 times over all six scenarios with a hosted model; the results are in
+`results/`, the recorded runs in `evals/cassettes-live/`, and the findings in
+`docs/live-results.md` and `docs/hermes-versions.md`. The harness works with
+both versions, and the recorded runs replay offline in the tests.
 
 ## What "finished" means
 
@@ -307,7 +296,8 @@ run on 0.19.0).
 - [x] A runbook covers rollout, changes, Hermes upgrades, key rotation and incidents
 - [x] No employer data and nothing personal: company, people and numbers are invented
 - [x] Live mode run end to end against a real Hermes Agent and model, with recorded runs replayed by the tests
-- [ ] Live pass rates rerun with the fixed grader, with more than one model (hosted and local)
+
+Scope, known limits and what has not been tested: [docs/LIMITS.md](docs/LIMITS.md).
 
 ## Layout
 
@@ -342,7 +332,7 @@ deeper on pieces it only touches:
   bundle is ready to ship, so they also ask for things like a SOUL.md and
   skills. Some rules overlap, and verdicts differ: the toolkit's generic
   template has no errors under its own check but fails preflight here (3
-  blocking, 7 warnings). The two aren't wired or tested together.
+  blocking, 7 warnings).
 - [hermes-runtime-reliability](https://github.com/ghively/hermes-runtime-reliability):
   reproducers and fixes for Hermes runtime bugs, the kind of thing the upgrade
   step in the runbook is there to catch.
