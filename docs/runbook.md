@@ -15,7 +15,8 @@ hermes-agent 0.19.0). `HERMES_HOME` below is the Larkfield home, for example
    and refuses to install a bundle that fails. The first run creates `.env`
    from the example (mode 600) and stops. Fill it in: the model key, the Slack bot
    and app tokens, the Slack user IDs allowed to talk to the bot.
-4. Run `install.sh` again. It points `terminal.cwd` at the installed
+4. Run `install.sh` again. It checks the filled-in `.env` and stops if anyone
+   not on a list could talk to the bot. Then it points `terminal.cwd` at the installed
    workspace (so AGENTS.md is found), runs `hermes doctor` and adds the 05:45
    briefing cron job with the `morning-store-briefing` skill. It is safe to
    re-run: it recopies the bundle and leaves an existing cron job alone.
@@ -41,7 +42,7 @@ Every change goes through the same gate, in this order:
    `fieldlab eval --live --env-file .live.env --json out/before.json`, make the
    change, the same with `out/after.json`, then
    `fieldlab compare out/before.json out/after.json`. Any regression blocks the
-   merge; a token or cost jump is worth a look.
+   merge, including a new failing check in a scenario that was already failing; a token or cost jump is worth a look.
 4. Copy the bundle with `install.sh`. Don't edit the installed config.yaml by
    hand or with `hermes config set` and leave it there: Hermes saves it without
    comments, and the next install overwrites it. Change the bundle in git. Editing `compression.*` or

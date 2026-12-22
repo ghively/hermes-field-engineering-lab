@@ -19,7 +19,10 @@ not the reply or the tool calls behind it.
 - Hermes 0.19.0: 14/18 (78%)
 - Hermes 0.23.6: 7/18 (39%)
 
-`Total seconds` is summed over the three runs; tokens are the median.
+`Total seconds` is summed over the three runs; tokens are the median. To print
+this table again, name where the runs happened, because the files don't hold it:
+`python -m fieldlab table "results/live-hermes-0190-nemotron-free-r3.json@hosted (free tier)"`,
+and the same for the 0.23.6 file.
 
 | Model | Hermes | Where | Scenario | Pass rate | Median tokens | Cost (USD) | Total seconds |
 |---|---|---|---|---:|---:|---:|---:|
@@ -71,6 +74,8 @@ in CI):
 | `hermes-0190-nemotron-free/run-3` | 0.19.0 | 6/6 | 6/6 |
 | `hermes-0190-nemotron-free-single` (an earlier single run) | 0.19.0 | 3/6 | 4/6 |
 | `hermes-0236-nemotron-free/run-3` | 0.23.6 | 2/6 | 3/6 |
+
+The grader has been tightened since. These counts are from the current one.
 
 Only the last of each version's three runs was kept, because recording with
 `--repeat` overwrote earlier runs. That is fixed too: each run now records
