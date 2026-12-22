@@ -25,7 +25,7 @@ class Bundle:
     config_error: str | None
     config_text: str
     env_example: dict[str, str]
-    has_real_env: bool
+    has_real_env: bool               # a .env, .env.local or similar anywhere in the bundle
     env: dict[str, str]              # the real .env if one is present (it shouldn't be), else {}
     soul: str | None
     agents_md: str | None
@@ -33,15 +33,25 @@ class Bundle:
     text_files: dict[str, str] = field(default_factory=dict)   # relative path -> text, for secret scans
 
 
-def _parse_env(text: str) -> dict[str, str]:
+def parse_env(text: str) -> dict[str, str]:
+    """KEY=value lines. An optional `export`, quotes round the value and a trailing
+    comment are not part of the value, so `KEY= # fill in` is empty."""
     out: dict[str, str] = {}
     for raw in text.splitlines():
-        line = raw.strip()
+        line = re.sub(r"^export\s+", "", raw.strip())
         if not line or line.startswith("#") or "=" not in line:
             continue
         key, value = line.split("=", 1)
-        out[key.strip()] = value.strip()
+        value = value.strip()
+        quoted = re.match(r"""(['"])(.*?)\1\s*(?:#.*)?$""", value)
+        out[key.strip()] = quoted.group(2) if quoted else re.sub(r"(^|\s+)#.*", "", value)
     return out
+
+
+def _is_env_file(name: str) -> bool:
+    """True for .env, .env.local, live.env and the like, but not for templates."""
+    return (name.startswith(".env") or name.endswith(".env")) and \
+        not name.endswith((".example", ".sample", ".template"))
 
 
 def parse_skill(path: Path) -> Skill:
@@ -83,7 +93,7 @@ def load_bundle(root: str | Path) -> Bundle:
             config_error = f"config.yaml is not valid YAML: {exc}"
 
     env_example_path = root / ".env.example"
-    env_example = _parse_env(env_example_path.read_text(encoding="utf-8")) if env_example_path.exists() else {}
+    env_example = parse_env(env_example_path.read_text(encoding="utf-8")) if env_example_path.exists() else {}
 
     def _read(p: Path) -> str | None:
         return p.read_text(encoding="utf-8") if p.exists() else None
@@ -91,12 +101,17 @@ def load_bundle(root: str | Path) -> Bundle:
     agents = _read(root / "workspace" / "AGENTS.md") or _read(root / "AGENTS.md")
     real_env_path = root / ".env"
     text_files = {}
+    has_real_env = False
     for p in sorted(root.rglob("*")):
-        if p.is_file() and p.suffix in {".md", ".yaml", ".yml", ".sh", ".py", ".json", ".txt", ".example"}:
-            try:
-                text_files[str(p.relative_to(root))] = p.read_text(encoding="utf-8")
-            except (UnicodeDecodeError, OSError):
-                continue
+        if not p.is_file():
+            continue
+        if _is_env_file(p.name):
+            has_real_env = True
+            continue
+        try:   # every file, whatever its name: a key file often has no extension
+            text_files[p.relative_to(root).as_posix()] = p.read_bytes().decode("utf-8", errors="ignore")
+        except OSError:
+            continue
     skills = [parse_skill(p) for p in sorted((root / "skills").glob("*/SKILL.md"))]
 
     return Bundle(
@@ -105,8 +120,8 @@ def load_bundle(root: str | Path) -> Bundle:
         config_error=config_error,
         config_text=config_text,
         env_example=env_example,
-        has_real_env=real_env_path.exists(),
-        env=_parse_env(real_env_path.read_text(encoding="utf-8")) if real_env_path.exists() else {},
+        has_real_env=has_real_env,
+        env=parse_env(real_env_path.read_text(encoding="utf-8")) if real_env_path.exists() else {},
         soul=_read(root / "SOUL.md"),
         agents_md=agents,
         skills=skills,

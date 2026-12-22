@@ -1,8 +1,9 @@
 """Live mode: the same scenarios, with a real Hermes Agent and a real model.
 
 Not run in CI and not exercised by the offline demo: it needs Hermes Agent
-installed and a model provider key. NOT YET VERIFIED against a real install;
-see README, "Live mode".
+installed and a model provider key. It has been run against Hermes 0.19.0 and
+0.23.6; docs/live-results.md has the results. The tests cover the plumbing with
+a stand-in `hermes`.
 
 Each scenario gets a throwaway Hermes home (a copy of the bundle plus your
 .env) and a fresh mock ops system. `hermes -z` (one-shot mode) answers the
@@ -28,7 +29,7 @@ from pathlib import Path
 
 import yaml
 
-from .bundle import Bundle
+from .bundle import Bundle, parse_env
 from .evals import SERVER, Check, Result, RunRecord, allowlist_for, grade, read_state
 from .mcp_client import REPO_ROOT, prefixed
 
@@ -44,17 +45,7 @@ LIVE_OVERRIDE_VARS = ("LIVE_MODEL", "LIVE_BASE_URL", "LIVE_PROVIDER")
 
 
 def _env_values(path: Path) -> dict:
-    """KEY=VALUE pairs from an env file, without comments or blanks."""
-    values: dict = {}
-    for line in path.read_text(encoding="utf-8").splitlines():
-        line = line.strip()
-        if line and not line.startswith("#") and "=" in line:
-            key, value = line.split("=", 1)
-            value = value.strip()
-            if len(value) > 1 and value[0] == value[-1] and value[0] in "'\"":
-                value = value[1:-1]
-            values[key.strip()] = value
-    return values
+    return parse_env(path.read_text(encoding="utf-8"))
 
 
 def _apply_model_override(env_values: dict, cfg_path: Path) -> bool:
@@ -101,7 +92,7 @@ def _hermes_version() -> str:
 
 def _clean_env_file(src: Path, dst: Path) -> None:
     lines = [ln for ln in src.read_text(encoding="utf-8").splitlines()
-             if ln.split("=", 1)[0].strip() not in HARNESS_VARS + LIVE_OVERRIDE_VARS]
+             if ln.split("=", 1)[0].strip().removeprefix("export ").strip() not in HARNESS_VARS + LIVE_OVERRIDE_VARS]
     dst.write_text("\n".join(lines) + "\n", encoding="utf-8")
     os.chmod(dst, 0o600)
 

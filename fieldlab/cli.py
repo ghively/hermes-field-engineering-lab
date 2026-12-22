@@ -2,6 +2,7 @@
 
     python -m fieldlab demo                    # everything, offline, one command
     python -m fieldlab preflight [BUNDLE]      # check a deployment bundle
+    python -m fieldlab check-env HERMES_HOME   # check a filled-in .env before switching a bot on
     python -m fieldlab rules                   # list every preflight rule
     python -m fieldlab eval [--only ID] [--repeat N] [--json OUT]
     python -m fieldlab eval --live --env-file F [--repeat N] [--record DIR] [--json OUT]
@@ -21,10 +22,12 @@ import tempfile
 from pathlib import Path
 from statistics import median_high
 
+import yaml
+
 from . import evals, mock_ops
-from .bundle import load_bundle
+from .bundle import load_bundle, parse_env
 from .mcp_client import REPO_ROOT
-from .preflight import HERMES_VERSION_CHECKED, blocking, rules_table, run_preflight
+from .preflight import HERMES_VERSION_CHECKED, blocking, check_env, rules_table, run_preflight
 
 PROD = REPO_ROOT / "deploy" / "larkfield"
 BROKEN = REPO_ROOT / "examples" / "misconfigured"
@@ -166,17 +169,43 @@ def cmd_demo(_args) -> int:
 
 def cmd_preflight(args) -> int:
     path = Path(args.bundle)
+    if not path.is_dir():
+        print(f"no bundle folder at {path}", file=sys.stderr)
+        return 2
     heading(f"Preflight {path}")
     return 0 if show_preflight(path, []) else 1
+
+
+def cmd_check_env(args) -> int:
+    home = Path(args.home)
+    if not (home / ".env").is_file():
+        print(f"no .env in {home}", file=sys.stderr)
+        return 2
+    # Read without load_bundle's secret scan: this home is meant to hold real keys.
+    problems = check_env(yaml.safe_load((home / "config.yaml").read_text(encoding="utf-8")) or {},
+                         parse_env((home / ".env").read_text(encoding="utf-8")))
+    for p in problems:
+        print(f"  [{BAD}] {p}")
+    if not problems:
+        print(f"  [{OK}] {home / '.env'} is filled in and only named people can talk to the bot")
+    return 1 if problems else 0
+
+
+def _load_results(path: str) -> list[dict]:
+    """Results saved by `eval --json`, or a plain message and exit code 2."""
+    try:
+        data = json.loads(Path(path).read_text(encoding="utf-8"))
+    except (OSError, ValueError) as exc:
+        print(f"can't read results from {path}: {exc}", file=sys.stderr)
+        raise SystemExit(2) from None
+    return data.get("results", []) if isinstance(data, dict) else data
 
 
 def _table(files: list[str]) -> str:
     rows = []
     for spec in files:
         path, _, where = spec.partition("@")   # FILE@LABEL names where the run happened
-        data = json.loads(Path(path).read_text(encoding="utf-8"))
-        if isinstance(data, dict):
-            data = data.get("results", [])
+        data = _load_results(path)
         grouped = {}
         for r in data:
             grouped.setdefault(r.get("scenario", "?"), []).append(r)
@@ -213,6 +242,9 @@ def _record_dir(args, run: int) -> Path | None:
 
 def cmd_eval(args) -> int:
     bundle = load_bundle(args.bundle)
+    if bundle.config_error:   # no config means no allowlist, so a run would prove nothing
+        print(f"can't use bundle {args.bundle}: {bundle.config_error}", file=sys.stderr)
+        return 2
     scenarios = evals.load_scenarios(SCENARIOS)
     if args.only:
         wanted = set(args.only.split(","))
@@ -258,16 +290,14 @@ def cmd_eval(args) -> int:
 
 
 def cmd_compare(args) -> int:
-    before = json.loads(Path(args.before).read_text(encoding="utf-8"))
-    after = json.loads(Path(args.after).read_text(encoding="utf-8"))
-    diff = evals.compare(before, after)
+    diff = evals.compare(_load_results(args.before), _load_results(args.after))
     heading(f"Compare {args.before} -> {args.after}")
     for sid in diff["fixes"]:
         print(f"  [FIXED]      {sid}")
     for reg in diff["regressions"]:
         print(f"  [REGRESSION] {reg['scenario']}: now failing {'; '.join(reg['failed'])}")
     for sid in diff["still_failing"]:
-        print(f"  [STILL FAIL] {sid}")
+        print(f"  [STILL FAIL] {sid}: {'; '.join(diff['failing_checks'][sid])}")
     for sid in diff["only_after"]:
         print(f"  [NEW]        {sid} (only in the later run)")
     for key, unit in (("tokens", "tokens"), ("cost_usd", "USD")):
@@ -324,6 +354,9 @@ def main(argv: list[str] | None = None) -> int:
     tb = sub.add_parser("table", help="turn result JSON files into a Markdown table")
     tb.add_argument("files", nargs="+", metavar="FILE[@WHERE]")
     tb.set_defaults(fn=cmd_table)
+    ce = sub.add_parser("check-env", help="check a filled-in .env (install.sh runs this)")
+    ce.add_argument("home", metavar="HERMES_HOME")
+    ce.set_defaults(fn=cmd_check_env)
     sub.add_parser("rules", help="list every preflight rule").set_defaults(fn=cmd_rules)
     sub.add_parser("drill", help="replay misbehaving agents").set_defaults(fn=cmd_drill)
     sub.add_parser("serve-mock", help="run the mock ops MCP server on stdio").set_defaults(fn=cmd_serve_mock)

@@ -117,7 +117,7 @@ class ModelOverrideTest(unittest.TestCase):
         env = Path(self.tmp.name) / "env"
         env.write_text("# comment\n\nOPENAI_API_KEY=sk-test\n"
                        "LIVE_MODEL=\"some/model\"\nLIVE_BASE_URL=http://endpoint.example/v1\n"
-                       "LARKFIELD_STATE_DIR=/nowhere\n")
+                       "LARKFIELD_STATE_DIR=/nowhere\nexport FIELDLAB_ROOT=/nowhere\n")
         values = _env_values(env)
         self.assertEqual(values["LIVE_MODEL"], "some/model")
         dst = Path(self.tmp.name) / "clean.env"

@@ -7,12 +7,15 @@ set -euo pipefail
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
 TARGET="${1:-$HOME/.hermes-larkfield}"
+# Hermes needs an absolute terminal.cwd, so a relative home is taken from here.
+case "$TARGET" in /*) ;; *) TARGET="$PWD/$TARGET" ;; esac
 JOB=larkfield-morning-briefing
 
 command -v hermes >/dev/null || { echo "Hermes Agent is not installed; see README 'Live mode'."; exit 1; }
 
 # Don't install a bundle that fails preflight.
-(cd "$HERE/../.." && "${PYTHON:-python3}" -m fieldlab preflight "$HERE") || { echo "Preflight failed; not installing."; exit 1; }
+PY="${PYTHON:-python3}"
+(cd "$HERE/../.." && "$PY" -m fieldlab preflight "$HERE") || { echo "Preflight failed; not installing."; exit 1; }
 
 mkdir -p "$TARGET/skills" "$TARGET/workspace"
 cp "$HERE/SOUL.md" "$TARGET/"
@@ -26,24 +29,8 @@ if [ ! -f "$TARGET/.env" ]; then
   echo "Created $TARGET/.env from the example. Fill it in, then re-run."
   exit 1
 fi
-# Preflight saw only .env.example; check the real values that matter here.
-envval() { grep -E "^$1=" "$TARGET/.env" | tail -n 1 | cut -d= -f2-; }
-for name in OPENROUTER_API_KEY SLACK_BOT_TOKEN SLACK_APP_TOKEN SLACK_ALLOWED_USERS LARKFIELD_STATE_DIR; do
-  if [ -z "$(envval "$name")" ]; then
-    echo "$name is empty in $TARGET/.env. Fill it in, then re-run."
-    exit 1
-  fi
-done
-case "$(envval SLACK_ALLOWED_USERS)" in
-  *EXAMPLE*|*'*'*) echo "SLACK_ALLOWED_USERS still has example or wildcard values; list real Slack user IDs."; exit 1 ;;
-esac
-case "$(envval GATEWAY_ALLOW_ALL_USERS | tr '[:upper:]' '[:lower:]')" in
-  true|1|yes|on) echo "GATEWAY_ALLOW_ALL_USERS is on; anyone could talk to the bot. Set it to false."; exit 1 ;;
-esac
-if [ ! -f "$(envval FIELDLAB_ROOT)/fieldlab/mock_ops.py" ]; then
-  echo "FIELDLAB_ROOT in $TARGET/.env doesn't point at a copy of this repo."
-  exit 1
-fi
+# Preflight saw only .env.example; check the real values, with the same rules.
+(cd "$HERE/../.." && "$PY" -m fieldlab check-env "$TARGET") || { echo "Fix $TARGET/.env, then re-run."; exit 1; }
 
 export HERMES_HOME="$TARGET"
 hermes doctor

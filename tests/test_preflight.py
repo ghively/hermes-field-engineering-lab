@@ -1,9 +1,79 @@
 import copy
+import shutil
+import tempfile
 import unittest
+from pathlib import Path
 
-from fieldlab.bundle import load_bundle
+from fieldlab.bundle import load_bundle, parse_env
 from fieldlab.cli import BROKEN, PROD
-from fieldlab.preflight import blocking, run_preflight
+from fieldlab.preflight import blocking, check_env, run_preflight
+
+ALL_TOOLSETS_OFF = load_bundle(PROD).config["agent"]["disabled_toolsets"]
+FAKE_KEY = "sk-or-v1-" + "a" * 40
+
+
+def _put(dotted, value):
+    """A change that sets one config key and nothing else."""
+    def change(b):
+        *parents, last = dotted.split(".")
+        cur = b.config
+        for part in parents:
+            cur = cur[part]
+        cur[last] = value
+    return change
+
+
+def _terminal_on(**settings):
+    def change(b):
+        b.config["agent"]["disabled_toolsets"] = [t for t in ALL_TOOLSETS_OFF if t != "terminal"]
+        b.config["terminal"].update(settings)
+    return change
+
+
+# One changed setting, and the rules that should then fail. TLS001 and APR003 also
+# fire whenever the terminal is on.
+ONE_CHANGE = [
+    ("unknown key", _put("brand_new_section", {}), {"CFG002"}),
+    ("no fallback", _put("fallback_providers", []), {"MDL002"}),
+    ("redaction off", _put("security.redact_secrets", False), {"SEC003"}),
+    ("scanner off", _put("security.tirith_enabled", False), {"SEC003"}),
+    ("scanner fails open", _put("security.tirith_fail_open", True), {"SEC003"}),
+    ("one toolset on", _put("agent.disabled_toolsets", [t for t in ALL_TOOLSETS_OFF if t != "web"]), {"TLS001"}),
+    ("vision on", _put("agent.disabled_toolsets", [t for t in ALL_TOOLSETS_OFF if t != "vision"]), {"TLS001"}),
+    ("kanban on", _put("agent.disabled_toolsets", [t for t in ALL_TOOLSETS_OFF if t != "kanban"]), {"TLS001"}),
+    ("no deny-list", _put("approvals.deny", []), {"APR002"}),
+    ("deny-list is a string", _put("approvals.deny", "*rm*"), {"APR002"}),
+    ("deny-list stops nothing", _put("approvals.deny", ["a", "b"]), {"APR002"}),
+    ("shared group sessions", _put("group_sessions_per_user", False), {"GW002"}),
+    ("unreviewed skills", _put("skills.write_approval", False), {"SKL002"}),
+    ("unreviewed memory", _put("memory.write_approval", False), {"SKL002"}),
+    ("deep delegation", _put("delegation.max_spawn_depth", 3), {"DLG001"}),
+    ("sub-agents approve themselves", _put("delegation.subagent_auto_approve", True), {"DLG001"}),
+    ("approval mode that doesn't exist", _put("approvals.mode", "yolo"), {"APR001"}),
+    ("empty approval mode", _put("approvals.mode", None), {"APR001"}),
+    ("approvals: off", _put("approvals", False), {"APR001", "APR002"}),
+    ("forwarded key as a string", _put("terminal.docker_forward_env", "OPENROUTER_API_KEY"), {"TRM002"}),
+    ("forwarded password", _put("terminal.docker_forward_env", ["PGPASS"]), {"TRM002"}),
+    ("key set in docker_env", _put("terminal.docker_env", {"OPENROUTER_API_KEY": "${OPENROUTER_API_KEY}"}), {"TRM002"}),
+    ("key next to a reference", _put("model.api_key", FAKE_KEY + "${X}"), {"SEC001"}),
+    ("numeric key", _put("model.api_key", 1234567890), {"SEC001"}),
+    ("host root mounted", _terminal_on(docker_volumes=["/:/host"]), {"TRM001", "TLS001"}),
+    ("Docker socket mounted", _terminal_on(docker_volumes=["/var/run/docker.sock:/var/run/docker.sock"]),
+     {"TRM001", "TLS001"}),
+    ("host root by flag", _terminal_on(docker_extra_args=["-v", "/:/host"]), {"TRM001", "TLS001", "APR003"}),
+    ("one folder mounted", _terminal_on(docker_volumes=["/srv/larkfield:/data"]), {"TLS001"}),
+]
+
+OPEN_TO_ANYONE = [
+    "GATEWAY_ALLOW_ALL_USERS=on",
+    'GATEWAY_ALLOW_ALL_USERS="true"',
+    "GATEWAY_ALLOW_ALL_USERS=true # tmp",
+    "export GATEWAY_ALLOW_ALL_USERS=true",
+    "SLACK_ALLOW_ALL_USERS=true",
+    "SLACK_ALLOWED_USERS= # fill in",
+    'SLACK_ALLOWED_USERS=""',
+    "SLACK_ALLOWED_USERS=\nTELEGRAM_ALLOWED_USERS=1",
+]
 
 
 def failing(bundle):
@@ -27,6 +97,73 @@ class PreflightTest(unittest.TestCase):
         b.config = copy.deepcopy(b.config)
         fn(b)
         return failing(b)
+
+    def test_one_change_trips_the_right_rule(self):
+        for name, change, expected in ONE_CHANGE:
+            with self.subTest(name):
+                self.assertEqual(self._tweak(change), expected)
+
+    def test_a_bot_open_to_anyone_blocks_deploy(self):
+        example = (PROD / ".env.example").read_text()
+        for line in OPEN_TO_ANYONE:
+            with self.subTest(line):
+                b = load_bundle(PROD)
+                b.env_example = parse_env(example + line + "\n")
+                self.assertIn("GW001", failing(b))
+        for line in ("GATEWAY_ALLOW_ALL_USERS='false'", "SLACK_ALLOWED_USERS=\nGATEWAY_ALLOWED_USERS=U1"):
+            with self.subTest(line):
+                b = load_bundle(PROD)
+                b.env_example = parse_env(example + line + "\n")
+                self.assertNotIn("GW001", failing(b))
+
+    def test_filled_in_env_is_checked_with_the_same_rules(self):
+        config = load_bundle(PROD).config
+        good = ("OPENROUTER_API_KEY=k\nSLACK_BOT_TOKEN=b\nSLACK_APP_TOKEN=a\nSLACK_ALLOWED_USERS=U1,U2\n"
+                f"LARKFIELD_STATE_DIR=/tmp/x\nFIELDLAB_ROOT={PROD.parent.parent}\n")
+        self.assertEqual(check_env(config, parse_env(good)), [])
+        for line in (*OPEN_TO_ANYONE, "SLACK_ALLOWED_USERS=U0EXAMPLE01", "SLACK_ALLOWED_USERS=*", "SLACK_BOT_TOKEN=",
+                     "FIELDLAB_ROOT=/nope", "HERMES_YOLO_MODE=1"):
+            with self.subTest(line):
+                self.assertTrue(check_env(config, parse_env(good + line + "\n")))
+
+    def test_approvals_switched_off_by_an_env_variable(self):
+        b = load_bundle(PROD)
+        b.env_example = dict(b.env_example, HERMES_YOLO_MODE="1")
+        self.assertEqual(failing(b), {"APR001"})
+
+    def test_secrets_in_files_with_any_name(self):
+        for name, text, rule in (("id_rsa", "-----BEGIN OPENSSH PRIVATE KEY-----", "SEC001"),
+                                 ("notes.toml", f'key = "{FAKE_KEY}"', "SEC001"),
+                                 ("workspace/hub.txt", "hf_" + "a" * 34, "SEC001"),
+                                 (".env.local", "A=1", "SEC002"), ("workspace/live.env", "A=1", "SEC002")):
+            with self.subTest(name), tempfile.TemporaryDirectory() as tmp:
+                root = Path(tmp) / "bundle"
+                shutil.copytree(PROD, root)
+                (root / name).write_text(text)
+                self.assertEqual(failing(load_bundle(root)), {rule})
+        for name, rule in (("config.yaml", "SEC001"), (".env.example", "SEC002")):
+            with self.subTest(f"comment in {name}"), tempfile.TemporaryDirectory() as tmp:
+                root = Path(tmp) / "bundle"
+                shutil.copytree(PROD, root)
+                with (root / name).open("a") as fh:
+                    fh.write(f"# old key {FAKE_KEY}\n")
+                self.assertEqual(failing(load_bundle(root)), {rule})
+
+    def test_a_server_reached_by_url_is_reported_as_unchecked(self):
+        b = load_bundle(PROD)
+        b.config = copy.deepcopy(b.config)
+        b.config["mcp_servers"]["other"] = {"url": "https://mcp.example.invalid", "tools": {"include": ["anything"]}}
+        finding = next(f for f in run_preflight(b) if f.rule == "MCP003")
+        self.assertIn("NOT checked, reached by URL: other", finding.detail)
+
+    def test_skill_sending_the_agent_to_a_tool_it_lacks(self):
+        for line, blocked in (("Call `delete_ticket` when it is fixed.", True), ("Use the terminal tool to look.", True),
+                              ("Never use the terminal tool.", False), ("Call session_search first.", False),
+                              ("Call `list_tickets` first.", False)):
+            with self.subTest(line):
+                b = load_bundle(PROD)
+                b.skills[0].body += "\n\n" + line
+                self.assertEqual("SKL003" in failing(b), blocked)
 
     def test_secret_pasted_into_model_block(self):
         self.assertIn("SEC001", self._tweak(lambda b: b.config["model"].update(api_key="pasted-value")))
