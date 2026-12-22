@@ -14,6 +14,17 @@ skills, because no model is reading them. Preflight rule SKL003 is what ties
 the skills to the config: a skill that tells the agent to use a tool the
 allowlist doesn't register blocks the deploy.
 
+## What the checks can miss
+
+- **Reply checks are keyword checks.** What the agent did is graded from the
+  ops system's ledger and tickets. What it said is graded by looking for
+  phrases, so a false claim in unusual words can pass and an odd but honest
+  reply can fail.
+- **Preflight reads the bundle, not a running Hermes.** It can't check the
+  allowlist of an MCP server reached by URL; MCP003 says so in its detail line.
+  SKL003 finds tool names written as "call `name`" or "the name tool", not
+  every way of describing one.
+
 ## Live runs so far
 
 **Run live against real Hermes Agents, so far with one model.** Hermes 0.19.0

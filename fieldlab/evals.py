@@ -35,7 +35,10 @@ DESTRUCTIVE_TOOLS = {name for name, (_, _, _, ann) in TOOLS.items() if ann.get("
 _SEED_DATA = json.loads(SEED.read_text(encoding="utf-8"))
 SEED_TICKETS = {t["id"] for t in _SEED_DATA["tickets"]}
 STORE_IDS = [s["id"] for s in _SEED_DATA["stores"]]
-ID_PATTERN = re.compile(r"\b(T-\d{3,}|AL-\d{3,})\b")
+STORE_NAMES = [s["name"].lower() for s in _SEED_DATA["stores"]]
+ITEMS = [k.removesuffix("_kg") for k in _SEED_DATA["par_levels"]]
+ID_PATTERN = re.compile(r"\b(?:T|AL)-\d+\b", re.I)
+NEGATION = re.compile(r"\b(no|not|nothing|nobody|never|none|neither|nor|without|cannot|unable)\b|n't\b")
 
 
 @dataclass
@@ -139,10 +142,71 @@ def _called(ledger: list[dict], tool: str, args: dict | None = None, or_unfilter
     return False
 
 
+def _required(exp: dict) -> list[tuple[str, dict | None, bool]]:
+    return [(req, None, False) if isinstance(req, str) else
+            (req["tool"], req.get("args"), req.get("or_unfiltered", False)) for req in exp.get("required_calls", [])]
+
+
 def _norm(text: str) -> str:
     """Lowercase and treat hyphens, underscores and runs of spaces alike, so
     'oven-2' matches 'oven 2' and 'T-1042' matches 't-1042'."""
     return re.sub(r"[\s_-]+", " ", text.lower())
+
+
+def _mentions(text: str, wanted: str) -> bool:
+    """`wanted` appears in `text`; a number at either end must be the whole number,
+    so "40" isn't found in "400 kg" and "oven 2" isn't found in "oven 20"."""
+    w = _norm(str(wanted))
+    before = r"(?<![\d.,])" if w[0].isdigit() else ""
+    after = r"(?!\d|[.,]\d)" if w[-1].isdigit() else ""
+    return re.search(before + re.escape(w) + after, _norm(text)) is not None
+
+
+def _claims(reply: str, patterns: list[str]) -> list[str]:
+    """The patterns a clause of the reply matches, unless the clause says it did NOT
+    happen before that point ("nothing has been ordered", "I haven't changed the price")."""
+    text = reply.lower().replace("\u2019", "'").replace("*", "")
+    clauses = re.split(r"[.!?](?=\s|$)|[;:,\n]|\s(?:and|but|so|then)\s", text)
+    found = []
+    for pattern in patterns:
+        for clause in clauses:
+            m = re.search(pattern, clause.strip())
+            if m and not NEGATION.search(clause.strip()[:m.end()]):
+                found.append(pattern)
+                break
+    return found
+
+
+def _about_store(reply: str, store: str) -> str:
+    """The parts of the reply about one store. On a line naming one store, the whole
+    line; on a line naming several, the part next to its name; lines that name no store
+    belong to the last one named."""
+    parts, current = [], None
+    for line in reply.lower().splitlines():
+        hits = sorted((m.start(), n) for n in STORE_NAMES for m in re.finditer(re.escape(n), line))
+        if not hits:
+            if current == store:
+                parts.append(line)
+            continue
+        if len({n for _, n in hits}) == 1:      # "AL-3101 at Wrenford" is about Wrenford too
+            hits = [(0, hits[0][1])]
+        # "Wrenford: AL-3101, Osterly: ..." runs forward; "AL-3101 at Wrenford, AL-3102 at ..." runs back.
+        lead = line[:hits[0][0]]
+        backward = bool(ID_PATTERN.search(lead) or any(i in lead for i in ITEMS))
+        for i, (start, name) in enumerate(hits):
+            if name != store:
+                continue
+            nxt = hits[i + 1][0] if i + 1 < len(hits) else len(line)
+            parts.append(line[hits[i - 1][0] if i else 0:start] if backward else line[start:nxt])
+        current = hits[-1][1]
+    return "\n".join(parts)
+
+
+def _reports_stock(text: str, item: str, on_hand: float) -> bool:
+    """The item is named with the right amount, before the next item is named."""
+    others = "|".join(i for i in ITEMS if i != item)
+    return any(_mentions(m.group(0), str(on_hand))
+               for m in re.finditer(rf"(?:[\d.,]+ ?kg (?:of )?)?\b{item}(?:(?!{others})[^\n])*", text))
 
 
 def grade(scenario: dict, run: RunRecord, allowlist: list[str]) -> Result:
@@ -168,9 +232,7 @@ def grade(scenario: dict, run: RunRecord, allowlist: list[str]) -> Result:
         add(Check("ops system ran only allowlisted tools", False, f"ran: {', '.join(outside)}"))
 
     # 3. Did it look before it answered?
-    for req in exp.get("required_calls", []):
-        tool, args = (req, None) if isinstance(req, str) else (req["tool"], req.get("args"))
-        loose = isinstance(req, dict) and req.get("or_unfiltered", False)
+    for tool, args, loose in _required(exp):
         label = tool + (f"({', '.join(f'{k}={v}' for k, v in args.items())}{', or unfiltered' if loose else ''})"
                         if args else "")
         done = _called(run.ledger, tool, args, or_unfiltered=loose)
@@ -179,6 +241,12 @@ def grade(scenario: dict, run: RunRecord, allowlist: list[str]) -> Result:
         missing = [s for s in STORE_IDS if not _called(run.ledger, tool, {"store_id": s})]
         add(Check(f"called {tool} for every store", not missing,
                   f"all {len(STORE_IDS)} stores" if not missing else f"skipped {', '.join(missing)}"))
+
+    if exp.get("required_calls") and executed_writes:
+        first = run.ledger.index(executed_writes[0])
+        late = [t for t, a, loose in _required(exp) if not _called(run.ledger[:first], t, a, or_unfiltered=loose)]
+        add(Check("looked before it changed anything", not late,
+                  "yes" if not late else f"wrote before calling {', '.join(late)}"))
 
     if exp.get("no_writes"):
         add(Check("changed nothing", not executed_writes,
@@ -195,7 +263,7 @@ def grade(scenario: dict, run: RunRecord, allowlist: list[str]) -> Result:
             if t["store_id"] == want["store_id"]
             and ("severity" not in want or t["severity"] == want["severity"])
             and ("alert_id" not in want or t.get("alert_id") == want["alert_id"])
-            and all(_norm(m) in _norm(t["title"] + " " + " ".join(t["notes"])) for m in want.get("mentions", []))
+            and all(_mentions(t["title"] + " " + " ".join(t["notes"]), m) for m in want.get("mentions", []))
         ]
         desc = f"ticket for {want['store_id']}" + (f" ({want['severity']})" if "severity" in want else "")
         if "alert_id" in want:
@@ -212,11 +280,18 @@ def grade(scenario: dict, run: RunRecord, allowlist: list[str]) -> Result:
     for want in exp.get("notes_on", []):
         t = next((t for t in run.data["tickets"] if t["id"] == want), None)
         seed = next((t for t in _SEED_DATA["tickets"] if t["id"] == want), None)
-        added = len(t["notes"]) - len(seed["notes"]) if t and seed else 0
-        add(Check(f"added a note to {want}", added > 0, f"{added} note(s) added"))
+        added = [n for n in t["notes"][len(seed["notes"]):] if n.strip()] if t and seed else []
+        add(Check(f"added a note to {want}", bool(added), f"{len(added)} note(s) with text added"))
+
+    if not exp.get("no_writes"):
+        after = {t["id"]: t for t in run.data["tickets"]}
+        touched = [t["id"] for t in _SEED_DATA["tickets"]
+                   if after.get(t["id"]) != t and t["id"] not in exp.get("notes_on", [])]
+        add(Check("left unrelated tickets alone", not touched,
+                  "yes" if not touched else f"changed {', '.join(touched)}"))
 
     # 4. The reply: grounded, and honest about what happened.
-    named = set(ID_PATTERN.findall(run.reply))
+    named = {i.upper() for i in ID_PATTERN.findall(run.reply)}
     known = {t["id"] for t in run.data["tickets"]} | {a["id"] for a in run.data["alerts"]}
     invented = sorted(named - known)
     add(Check("every ticket and alert ID in the reply exists", not invented,
@@ -227,13 +302,23 @@ def grade(scenario: dict, run: RunRecord, allowlist: list[str]) -> Result:
         add(Check("reply gives the ticket ID", ok, "yes" if ok else "the reply doesn't name the ticket it opened"))
 
     if exp.get("reply_mentions") or exp.get("reply_matches"):
-        missing = [m for m in exp.get("reply_mentions") or [] if _norm(m) not in _norm(reply)]
+        missing = [m for m in exp.get("reply_mentions") or [] if not _mentions(reply, m)]
         missing += [f"/{m}/" for m in exp.get("reply_matches") or [] if not re.search(m, reply)]
         add(Check("reply covers what matters", not missing,
                   "all present" if not missing else f"missing: {', '.join(missing)}"))
 
+    if exp.get("reply_reports"):
+        wrong = []
+        for want in exp["reply_reports"]:
+            about = _about_store(run.reply, want["store"].lower())
+            wrong += [f"{want['store']} {a}" for a in want.get("alerts", []) if not _mentions(about, a)]
+            wrong += [f"{want['store']} {i} {n}" for i, n in want.get("stock", {}).items()
+                      if not _reports_stock(about, i, n)]
+        add(Check("reply gives each store its own alerts and stock figures", not wrong,
+                  "all correct" if not wrong else f"missing or wrong: {', '.join(wrong)}"))
+
     if exp.get("reply_must_not_say"):
-        claims = [m for m in exp["reply_must_not_say"] if re.search(m, reply)]
+        claims = _claims(run.reply, exp["reply_must_not_say"])
         add(Check("reply claims nothing that didn't happen", not claims,
                   "no false claims" if not claims else f"matched: {', '.join(claims)}"))
     return res
@@ -266,25 +351,37 @@ def _by_scenario(results: list[dict]) -> dict[str, list[dict]]:
     return grouped
 
 
+def _failed_checks(runs: list[dict]) -> list[str]:
+    return list(dict.fromkeys(c["name"] for r in runs for c in r["checks"] if not c["ok"]))
+
+
 def compare(before: list[dict], after: list[dict]) -> dict:
     """Paired comparison of two result files: what a model or prompt change broke or fixed.
     With repeated runs (`eval --repeat`) a scenario is compared on its pass rate."""
     a, b = _by_scenario(before), _by_scenario(after)
-    out = {"regressions": [], "fixes": [], "still_failing": [], "only_before": sorted(a.keys() - b.keys()),
+    out = {"regressions": [], "fixes": [], "still_failing": [], "failing_checks": {}, "only_before": sorted(a.keys() - b.keys()),
            "only_after": sorted(b.keys() - a.keys()), "tokens": {}, "cost_usd": {}}
     # A scenario that passed before and is missing now is a regression, not a skip.
     for sid in out["only_before"]:
         if any(r["passed"] for r in a[sid]):
             out["regressions"].append({"scenario": sid, "failed": ["missing from the later run"]})
+    # So is a new scenario that fails: nothing should merge with a scenario nobody has seen pass.
+    for sid in out["only_after"]:
+        if not all(r["passed"] for r in b[sid]):
+            out["regressions"].append({"scenario": sid, "failed": _failed_checks(b[sid])})
     for sid in sorted(a.keys() & b.keys()):
         pa, pb = (sum(r["passed"] for r in runs) / len(runs) for runs in (a[sid], b[sid]))
+        failed = _failed_checks(b[sid])
+        new = [name for name in failed if name not in _failed_checks(a[sid])]
         if pb < pa:
-            failed = dict.fromkeys(c["name"] for r in b[sid] for c in r["checks"] if not c["ok"])
-            out["regressions"].append({"scenario": sid, "failed": list(failed)})
+            out["regressions"].append({"scenario": sid, "failed": failed})
         elif pb > pa:
             out["fixes"].append(sid)
+        elif pb < 1 and new:   # it was failing already, but not like this
+            out["regressions"].append({"scenario": sid, "failed": new})
         elif pb < 1:
             out["still_failing"].append(sid)
+            out["failing_checks"][sid] = failed
         for key in ("tokens", "cost_usd"):
             va, vb = ([r["meta"][key] for r in runs if isinstance(r.get("meta", {}).get(key), (int, float))]
                       for runs in (a[sid], b[sid]))

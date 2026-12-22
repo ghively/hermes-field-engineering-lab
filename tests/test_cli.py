@@ -37,6 +37,15 @@ class EvalCommandTest(unittest.TestCase):
         self.assertEqual(proc.returncode, 2)
         self.assertIn("unknown scenario", proc.stderr)
 
+    def test_missing_bundle_or_results_is_an_error_not_a_pass(self):
+        with tempfile.TemporaryDirectory() as empty:
+            for args in (["eval", "--bundle", "/nope"], ["eval", "--bundle", empty], ["preflight", "/nope"],
+                         ["compare", "/nope.json", "/nope.json"], ["table", "/nope.json"], ["check-env", empty]):
+                with self.subTest(args):
+                    proc = fieldlab(*args)
+                    self.assertEqual(proc.returncode, 2, proc.stdout)
+                    self.assertNotIn("Traceback", proc.stderr)
+
     def test_record_needs_live(self):
         self.assertEqual(fieldlab("eval", "--record", "x").returncode, 2)
 

